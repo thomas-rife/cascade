@@ -62,7 +62,7 @@ struct HomeView: View {
 //                                        )
 //                                    }
                                 }
-                                .padding(.horizontal)
+                                .padding(.horizontal, PosterStyle.horizontalPadding)
 
                                 HorizontalMovieRail(
                                     movies: homeStore.randomMovies,
@@ -141,7 +141,7 @@ private struct RecentlyWatchedRailSection: View {
             .padding(.horizontal)
 
             ScrollView(.horizontal, showsIndicators: false) {
-                LazyHStack(alignment: .top, spacing: PosterStyle.horizontalSpacing) {
+                LazyHStack(alignment: .top, spacing: 16) {
                     ForEach(Array(items.enumerated()), id: \.offset) { _, item in
                         ResumePlaybackCard(item: item, layout: .rail)
                     }

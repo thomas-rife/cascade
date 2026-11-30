@@ -62,9 +62,8 @@ struct TVLoginView: View {
                                 .font(.title3.weight(.semibold))
                         }
                         .frame(maxWidth: .infinity)
+                        .tvActionLabel()
                     }
-                    .buttonStyle(.borderedProminent)
-                    .controlSize(.large)
                     .disabled(isSigningIn || username.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
 
                     if let errorMessage {

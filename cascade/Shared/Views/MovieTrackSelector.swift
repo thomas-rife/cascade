@@ -35,10 +35,11 @@ struct MovieTrackSelector: View {
             }
         } label: {
             #if os(iOS)
-            Image(systemName: "text.bubble")
-                .frame(width: 44, height: 44)
+            MoviePlaybackPill(title: "Audio & Subtitles", systemImage: "captions.bubble")
             #else
             Label("Audio & Subtitles", systemImage: "text.bubble")
+                .padding(.horizontal, 24)
+                .padding(.vertical, 14)
             #endif
         }
         .accessibilityLabel("Audio & Subtitles")
@@ -70,3 +71,21 @@ struct MovieTrackSelector: View {
         return title
     }
 }
+
+#if os(iOS)
+struct MoviePlaybackPill: View {
+    let title: String
+    let systemImage: String
+
+    var body: some View {
+        Label(title, systemImage: systemImage)
+            .font(.subheadline.weight(.semibold))
+            .lineLimit(1)
+            .minimumScaleFactor(0.75)
+            .padding(.horizontal, 10)
+            .frame(maxWidth: .infinity, minHeight: 44)
+            .contentShape(Capsule())
+            .glassEffect(.regular.interactive(), in: Capsule())
+    }
+}
+#endif

@@ -22,7 +22,7 @@ struct TVMovieDetailView: View {
     @State private var isPreparingPlayback = false
     @State private var playbackError: String?
     @State private var isSynopsisExpanded = false
-    @State private var isPresentingFileInfo = false
+    @State private var isFileInfoExpanded = false
     @StateObject private var playbackOptions = MoviePlaybackOptions()
 
     var body: some View {
@@ -40,14 +40,6 @@ struct TVMovieDetailView: View {
                 TVVideoPlayerView(player: player)
                     .ignoresSafeArea()
             }
-        }
-        .sheet(isPresented: $isPresentingFileInfo) {
-            TVMovieFileInfoSheet(
-                fileInfo: fileInfo,
-                isLoading: playbackOptions.isLoading,
-                errorMessage: playbackOptions.errorMessage,
-                retry: { Task { await loadMediaDetails() } }
-            )
         }
         .task(id: movie.id) {
             await loadMediaDetails()
@@ -81,39 +73,31 @@ struct TVMovieDetailView: View {
     
     private var movieSummary: some View {
         VStack(alignment: .leading, spacing: 24) {
-            HStack(alignment: .top, spacing: 32) {
-                VStack(alignment: .leading, spacing: 10) {
-                    Text(movie.name ?? "Untitled")
-                        .font(.largeTitle.bold())
+            VStack(alignment: .leading, spacing: 10) {
+                Text(movie.name ?? "Untitled")
+                    .font(.largeTitle.bold())
 
-                    ForEach([metaLine, fileInfo.summary].compactMap { $0 }, id: \.self) { line in
-                        Text(line)
-                            .font(.callout)
-                            .foregroundStyle(.secondary)
-                    }
+                ForEach([metaLine, fileInfo.summary].compactMap { $0 }, id: \.self) { line in
+                    Text(line)
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
                 }
-
-                Spacer(minLength: 0)
-                Button {
-                    isPresentingFileInfo = true
-                } label: {
-                    Label("File Info", systemImage: "info.circle")
-                }
-                .buttonStyle(.bordered)
             }
 
             HStack(spacing: 24) {
                 Button {
                     Task { await startPlayback() }
                 } label: {
-                    if isPreparingPlayback {
-                        ProgressView()
-                    } else {
-                        Label((movie.userData?.playbackPositionTicks ?? 0) > 0 ? "Resume" : "Play",
-                              systemImage: "play.fill")
+                    Group {
+                        if isPreparingPlayback {
+                            ProgressView()
+                        } else {
+                            Label((movie.userData?.playbackPositionTicks ?? 0) > 0 ? "Resume" : "Play",
+                                  systemImage: "play.fill")
+                        }
                     }
+                    .tvActionLabel()
                 }
-                .buttonStyle(.borderedProminent)
                 .disabled(isPreparingPlayback)
 
                 MovieTrackSelector(options: playbackOptions) {
@@ -139,9 +123,9 @@ struct TVMovieDetailView: View {
                     } label: {
                         Label(isSynopsisExpanded ? "Show Less" : "Read More",
                               systemImage: isSynopsisExpanded ? "chevron.up" : "chevron.down")
+                            .tvActionLabel()
                     }
                     .font(.callout)
-                    .buttonStyle(.bordered)
                 }
             }
 
@@ -156,40 +140,76 @@ struct TVMovieDetailView: View {
     }
 
     private var fileInfo: MovieFileInfo {
-        playbackOptions.fileInfo(for: movie, service: sessionStore.service)
+        playbackOptions.fileInfo(for: movie)
     }
 
-    @ViewBuilder
     private var technicalDetails: some View {
         let info = fileInfo
-        let rows = info.technicalRows
-        if !rows.isEmpty || info.defaultAudioTrackText != nil {
-            VStack(alignment: .leading, spacing: 12) {
-                Text("Technical Details")
-                    .font(.headline)
-                    .accessibilityAddTraits(.isHeader)
 
-                HStack(alignment: .top, spacing: 32) {
-                    ForEach(rows, id: \.label) { row in
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text(row.label)
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                            Text(row.value)
-                                .font(.callout)
+        return VStack(alignment: .leading, spacing: 20) {
+            Button {
+                isFileInfoExpanded.toggle()
+            } label: {
+                VStack(alignment: .leading, spacing: 14) {
+                    HStack {
+                        Label("File Info", systemImage: "info.circle")
+                            .font(.headline)
+                        Spacer()
+                        Image(systemName: isFileInfoExpanded ? "chevron.up" : "chevron.down")
+                            .accessibilityHidden(true)
+                    }
+
+                    if !info.glanceRows.isEmpty {
+                        HStack(alignment: .top, spacing: 32) {
+                            ForEach(info.glanceRows, id: \.label) { row in
+                                infoRow(row.label, value: row.value)
+                            }
                         }
-                        .accessibilityElement(children: .combine)
                     }
                 }
-
-                if let track = info.defaultAudioTrackText {
-                    credit("Default Audio Track", names: [track])
-                }
+                .tvActionLabel()
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(24)
-            .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 20))
+            .accessibilityValue(isFileInfoExpanded ? "Expanded" : "Collapsed")
+
+            if isFileInfoExpanded {
+                VStack(alignment: .leading, spacing: 16) {
+                    ForEach(info.rows, id: \.label) { row in
+                        infoRow(row.label, value: row.value)
+                    }
+                    if let track = info.defaultAudioTrackText {
+                        infoRow("Default Audio Track", value: track)
+                    }
+
+                    if playbackOptions.isLoading {
+                        ProgressView("Loading file details…")
+                    } else if let error = playbackOptions.errorMessage {
+                        Text(error)
+                            .foregroundStyle(.secondary)
+                        Button {
+                            Task { await loadMediaDetails() }
+                        } label: {
+                            Text("Try Again").tvActionLabel()
+                        }
+                    } else if info.rows.isEmpty {
+                        Text("No file details available.")
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                .padding(.horizontal, 24)
+            }
         }
+    }
+
+    private func infoRow(_ label: String, value: String) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(label)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+            Text(value)
+                .font(.callout)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .accessibilityElement(children: .combine)
     }
 
     private var genres: [String] {
@@ -286,7 +306,8 @@ struct TVMovieDetailView: View {
                 for: movie,
                 userID: account.userID,
                 quality: settingsStore.playbackQuality,
-                trackSelection: playbackOptions.selection
+                trackSelection: playbackOptions.selection,
+                prefetchedDetails: playbackOptions.prefetchedDetails(for: service, userID: account.userID)
             )
             let player = try await playbackSession.makePlayer()
             if let startTimeTicks = playbackSession.startTimeTicks, startTimeTicks > 0 {
@@ -325,69 +346,5 @@ struct TVMovieDetailView: View {
                 continuation.resume()
             }
         }
-    }
-}
-
-private struct TVMovieFileInfoSheet: View {
-    let fileInfo: MovieFileInfo
-    let isLoading: Bool
-    let errorMessage: String?
-    let retry: () -> Void
-
-    @Environment(\.dismiss) private var dismiss
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 24) {
-            HStack {
-                Label("File Info", systemImage: "info.circle")
-                    .font(.title2.bold())
-                    .accessibilityAddTraits(.isHeader)
-
-                Spacer()
-                Button("Done") { dismiss() }
-                    .buttonStyle(.bordered)
-            }
-
-            Divider()
-
-            ScrollView {
-                VStack(alignment: .leading, spacing: 20) {
-                    ForEach(fileInfo.rows, id: \.label) { row in
-                        infoRow(row.label, value: row.value)
-                    }
-
-                    if let track = fileInfo.defaultAudioTrackText {
-                        infoRow("Default Audio Track", value: track)
-                    }
-
-                    if isLoading {
-                        ProgressView("Loading file details…")
-                    } else if let errorMessage {
-                        Text(errorMessage)
-                            .foregroundStyle(.secondary)
-                        Button("Try Again", action: retry)
-                            .buttonStyle(.bordered)
-                    } else if fileInfo.rows.isEmpty {
-                        Text("No file details available.")
-                            .foregroundStyle(.secondary)
-                    }
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.vertical, 12)
-            }
-            .focusable()
-        }
-        .padding(48)
-    }
-
-    private func infoRow(_ label: String, value: String) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(label)
-                .font(.caption.weight(.semibold))
-                .foregroundStyle(.secondary)
-            Text(value)
-                .font(.callout)
-        }
-        .accessibilityElement(children: .combine)
     }
 }

@@ -33,6 +33,8 @@ struct TVSearchView: View {
                                 )
                             } label: {
                                 Text(movie.name ?? "Untitled Movie")
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                                    .tvActionLabel()
                             }
                         }
                     }
@@ -48,6 +50,8 @@ struct TVSearchView: View {
                                 )
                             } label: {
                                 Text(show.name ?? "Untitled Show")
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                                    .tvActionLabel()
                             }
                         }
                     }

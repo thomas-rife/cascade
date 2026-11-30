@@ -47,8 +47,8 @@ struct TVShowDetailView: View {
                             Task { await startPlayback() }
                         } label: {
                             Label(isPreparingPlayback ? "Loading…" : "Play", systemImage: "play.fill")
+                                .tvActionLabel()
                         }
-                        .buttonStyle(.borderedProminent)
                         .disabled(isPreparingPlayback || firstEpisode == nil)
 
                         if let playbackError {

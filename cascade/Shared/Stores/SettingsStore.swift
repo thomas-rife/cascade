@@ -95,6 +95,10 @@ final class SettingsStore: ObservableObject {
         0...Double(PlaybackQualityPreset.allCases.count - 1)
     }
 
+    func setPlaybackQuality(_ preset: PlaybackQualityPreset) {
+        playbackQuality = preset
+    }
+
     var sliderValue: Double {
         get { playbackQuality.sliderValue }
         set {

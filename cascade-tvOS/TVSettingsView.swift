@@ -1,156 +1,167 @@
-//
-//  TVSettingsView.swift
-//  cascade
-//
-//  Created by Thomas Rife on 6/1/26.
-//
-
 import SwiftUI
 
 struct TVSettingsView: View {
     @EnvironmentObject private var sessionStore: SessionStore
     @EnvironmentObject private var settingsStore: SettingsStore
-    @Environment(\.dismiss) private var dismiss
 
+    @State private var isChoosingQuality = false
     @State private var errorMessage: String?
+    @FocusState private var isQualityButtonFocused: Bool
 
     var body: some View {
         NavigationStack {
-            Form {
-                Section("Playback Quality") {
-                    VStack(alignment: .leading, spacing: 12) {
-                        Text(settingsStore.playbackQuality.title)
-                            .font(.headline)
-
-                        Picker(
-                            "Quality",
-                            selection: Binding(
-                                get: { settingsStore.playbackQuality },
-                                set: { settingsStore.sliderValue = $0.sliderValue }
-                            )
-                        ) {
-                            ForEach(PlaybackQualityPreset.allCases) { preset in
-                                Text(preset.title)
-                                    .tag(preset)
-                            }
-                        }
+            ScrollView {
+                VStack(alignment: .leading, spacing: 44) {
+                    settingsSection("Playback Quality") {
+                        qualityControls
                     }
-                    .padding(.vertical, 4)
-                }
 
-                Section("Servers") {
-                    let servers = sessionStore.availableServers()
-
-                    if servers.isEmpty {
-                        Text("No saved servers yet.")
-                            .foregroundStyle(.secondary)
-                    } else {
-                        ForEach(servers, id: \.absoluteString) { serverURL in
-                            Button {
-                                sessionStore.switchServer(to: serverURL)
-                                dismiss()
-                            } label: {
-                                HStack {
-                                    Text(serverLabel(for: serverURL))
-                                        .lineLimit(1)
-                                        .truncationMode(.middle)
-                                    Spacer()
-                                    if serverURL == sessionStore.activeServer {
-                                        Text("Current")
-                                            .foregroundStyle(.secondary)
+                    settingsSection("Servers") {
+                        let servers = sessionStore.availableServers()
+                        if servers.isEmpty {
+                            Text("No saved servers yet.")
+                                .foregroundStyle(.secondary)
+                        } else {
+                            ForEach(servers, id: \.absoluteString) { url in
+                                Button {
+                                    if url != sessionStore.activeServer {
+                                        sessionStore.switchServer(to: url)
                                     }
-                                }
-                            }
-                            .tint(.primary)
-                            .contextMenu {
-                                Button(role: .destructive) {
-                                    let isCurrentServer = serverURL == sessionStore.activeServer
-                                    sessionStore.removeServer(serverURL)
-                                    if isCurrentServer { dismiss() }
                                 } label: {
-                                    Label("Remove Server", systemImage: "trash")
+                                    settingsRow(serverLabel(for: url),
+                                                isCurrent: url == sessionStore.activeServer)
                                 }
-                            }
-                        }
-                    }
-                }
-
-                Section("Users") {
-                    let accounts = sessionStore.accountsForCurrentServer()
-
-                    if accounts.isEmpty {
-                        Text("No saved users for this server yet.")
-                            .foregroundStyle(.secondary)
-                    } else {
-                        ForEach(accounts) { account in
-                            Button {
-                                sessionStore.switchAccount(to: account)
-                                dismiss()
-                            } label: {
-                                HStack {
-                                    Text(account.username)
-                                    Spacer()
-                                    if account.id == sessionStore.activeAccount?.id {
-                                        Text("Current")
-                                            .foregroundStyle(.secondary)
+                                .contextMenu {
+                                    Button("Remove Server", systemImage: "trash", role: .destructive) {
+                                        sessionStore.removeServer(url)
                                     }
                                 }
                             }
-                            .tint(.primary)
                         }
                     }
 
-                    Button("Sign In Another User") {
-                        sessionStore.prepareForNewUserSignIn()
-                        dismiss()
-                    }
-                }
-
-                Section("Session") {
-                    Button("Sign Out", role: .destructive) {
-                        Task {
-                            do {
-                                try await sessionStore.signOut()
-                                dismiss()
-                            } catch {
-                                errorMessage = error.localizedDescription
+                    settingsSection("Users") {
+                        let accounts = sessionStore.accountsForCurrentServer()
+                        if accounts.isEmpty {
+                            Text("No saved users for this server yet.")
+                                .foregroundStyle(.secondary)
+                        } else {
+                            ForEach(accounts) { account in
+                                Button {
+                                    if account.id != sessionStore.activeAccount?.id {
+                                        sessionStore.switchAccount(to: account)
+                                    }
+                                } label: {
+                                    settingsRow(account.username,
+                                                isCurrent: account.id == sessionStore.activeAccount?.id)
+                                }
                             }
                         }
+
+                        Button {
+                            sessionStore.prepareForNewUserSignIn()
+                        } label: {
+                            settingsRow("Sign In Another User")
+                        }
                     }
 
-                    Button("Disconnect Server", role: .destructive) {
-                        sessionStore.disconnect()
-                        dismiss()
-                    }
-                }
+                    settingsSection("Session") {
+                        Button(role: .destructive) {
+                            Task {
+                                errorMessage = nil
+                                do {
+                                    try await sessionStore.signOut()
+                                } catch {
+                                    errorMessage = error.localizedDescription
+                                }
+                            }
+                        } label: {
+                            settingsRow("Sign Out")
+                        }
 
-                if let errorMessage {
-                    Section("Error") {
-                        Text(errorMessage)
-                            .foregroundStyle(.red)
+                        Button(role: .destructive) {
+                            sessionStore.disconnect()
+                        } label: {
+                            settingsRow("Disconnect Server")
+                        }
+
+                        if let errorMessage {
+                            Text(errorMessage).foregroundStyle(.red)
+                        }
                     }
                 }
+                .frame(maxWidth: 1280)
+                .padding(64)
+                .frame(maxWidth: .infinity, alignment: .center)
             }
             .navigationTitle("Settings")
-            .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button("Done") {
-                        dismiss()
+        }
+    }
+
+    private var qualityControls: some View {
+        VStack(alignment: .leading, spacing: 24) {
+            Button {
+                isChoosingQuality.toggle()
+            } label: {
+                HStack {
+                    Text(settingsStore.playbackQuality.title)
+                    Spacer()
+                    Image(systemName: isChoosingQuality ? "chevron.up" : "chevron.down")
+                        .accessibilityHidden(true)
+                }
+                .tvActionLabel()
+            }
+            .focused($isQualityButtonFocused)
+            .accessibilityLabel("Playback Quality")
+            .accessibilityValue(settingsStore.playbackQuality.title)
+
+            if isChoosingQuality {
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 155), spacing: 24)], spacing: 24) {
+                    ForEach(PlaybackQualityPreset.allCases) { preset in
+                        Button {
+                            settingsStore.setPlaybackQuality(preset)
+                            isChoosingQuality = false
+                            isQualityButtonFocused = true
+                        } label: {
+                            Text(preset.title)
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 14)
+                        }
+                        .accessibilityAddTraits(preset == settingsStore.playbackQuality ? .isSelected : [])
                     }
                 }
+                .focusSection()
             }
         }
     }
 
-    private func serverLabel(for url: URL) -> String {
-        if let host = url.host(), !host.isEmpty {
-            if let port = url.port {
-                return "\(host):\(port)"
-            }
-            return host
+    private func settingsSection<Content: View>(_ title: String, @ViewBuilder content: () -> Content) -> some View {
+        VStack(alignment: .leading, spacing: 18) {
+            Text(title)
+                .font(.headline)
+                .accessibilityAddTraits(.isHeader)
+            content()
         }
+    }
 
-        return url.absoluteString
+    private func settingsRow(_ title: String, isCurrent: Bool = false) -> some View {
+        HStack {
+            Text(title)
+                .lineLimit(1)
+                .truncationMode(.middle)
+            Spacer()
+            if isCurrent {
+                Label("Current", systemImage: "checkmark")
+                    .font(.callout)
+            }
+        }
+        .tvActionLabel()
+    }
+
+    private func serverLabel(for url: URL) -> String {
+        guard let host = url.host(), !host.isEmpty else { return url.absoluteString }
+        if let port = url.port { return "\(host):\(port)" }
+        return host
     }
 }
 
@@ -158,4 +169,5 @@ struct TVSettingsView: View {
     TVSettingsView()
         .environmentObject(SettingsStore())
         .environmentObject(SessionStore())
+        .buttonStyle(.card)
 }

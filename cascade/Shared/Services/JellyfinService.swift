@@ -36,6 +36,11 @@ final class JellyfinService {
 
     private let client: JellyfinClient
     private(set) var currentUser: UserDto?
+    private struct MediaDetailsKey: Hashable {
+        let itemID: String
+        let userID: String
+    }
+    private var mediaDetailsTasks: [MediaDetailsKey: Task<BaseItemDto, Error>] = [:]
 
     init(
         serverURL: URL,
@@ -254,7 +259,18 @@ final class JellyfinService {
     }
 
     func fetchMediaDetails(itemID: String, userID: String) async throws -> BaseItemDto {
-        try await client.send(Paths.getItem(itemID: itemID, userID: userID)).value
+        let key = MediaDetailsKey(itemID: itemID, userID: userID)
+        if let request = mediaDetailsTasks[key] {
+            return try await request.value
+        }
+
+        // The movie page and an early Play press can wait for the same lookup.
+        let request = Task {
+            defer { mediaDetailsTasks[key] = nil }
+            return try await client.send(Paths.getItem(itemID: itemID, userID: userID)).value
+        }
+        mediaDetailsTasks[key] = request
+        return try await request.value
     }
 
     func preparePlaybackSession(
@@ -262,15 +278,43 @@ final class JellyfinService {
         userID: String,
         quality: PlaybackQualityPreset,
         startTimeTicks: Int? = nil,
-        trackSelection: MovieTrackSelection = .init()
+        trackSelection: MovieTrackSelection = .init(),
+        prefetchedDetails: BaseItemDto? = nil
     ) async throws -> PreparedPlaybackSession {
         guard let itemID = item.id else {
             throw PlaybackError.missingItemID
         }
 
         let resolvedStartTimeTicks = startTimeTicks ?? item.userData?.playbackPositionTicks
+        if let prefetchedDetails, prefetchedDetails.id == itemID {
+            do {
+                return try await negotiatePlaybackSession(
+                    itemID: itemID, details: prefetchedDetails, userID: userID,
+                    quality: quality, startTimeTicks: resolvedStartTimeTicks, trackSelection: trackSelection
+                )
+            } catch PlaybackError.unavailableTrack, PlaybackError.missingMediaSource {
+                // The file or tracks may have changed since the detail page loaded.
+                // Refresh once and keep the user's original track choices.
+            }
+        }
+
+        let details = try await fetchMediaDetails(itemID: itemID, userID: userID)
+        return try await negotiatePlaybackSession(
+            itemID: itemID, details: details, userID: userID,
+            quality: quality, startTimeTicks: resolvedStartTimeTicks, trackSelection: trackSelection
+        )
+    }
+
+    private func negotiatePlaybackSession(
+        itemID: String,
+        details playbackItem: BaseItemDto,
+        userID: String,
+        quality: PlaybackQualityPreset,
+        startTimeTicks: Int?,
+        trackSelection: MovieTrackSelection
+    ) async throws -> PreparedPlaybackSession {
+        try Task.checkCancellation()
         let prefersDirectPlayback = quality.allowsDirectPlay && !trackSelection.hasExplicitSelection
-        let playbackItem = try await fetchMediaDetails(itemID: itemID, userID: userID)
         
         let selectedMediaSource: MediaSourceInfo?
         if let sourceID = trackSelection.mediaSourceID {
@@ -282,7 +326,7 @@ final class JellyfinService {
             selectedMediaSource = playbackItem.mediaSources?.first
         }
         let selectedMediaSourceID = selectedMediaSource?.id
-        let streams = selectedMediaSource?.mediaStreams ?? playbackItem.mediaStreams ?? []
+        let streams = playbackItem.streams(for: selectedMediaSource)
         if let index = trackSelection.audioStreamIndex,
            !streams.contains(where: { $0.type == .audio && $0.index == index }) {
             throw PlaybackError.unavailableTrack
@@ -292,12 +336,12 @@ final class JellyfinService {
             throw PlaybackError.unavailableTrack
         }
         let selectedAudioStreamIndex = trackSelection.audioStreamIndex ?? preferredAudioStreamIndex(
-            item: playbackItem,
+            streams: streams,
             mediaSource: selectedMediaSource,
             prefersDirectPlayback: prefersDirectPlayback
         )
         let selectedSubtitleStreamIndex = trackSelection.subtitleStreamIndex ?? preferredSubtitleStreamIndex(
-            item: playbackItem,
+            streams: streams,
             mediaSource: selectedMediaSource
         )
         let selectedSubtitle = streams.first { $0.type == .subtitle && $0.index == selectedSubtitleStreamIndex }
@@ -319,7 +363,7 @@ final class JellyfinService {
             maxAudioChannels: 6,
             maxStreamingBitrate: quality.preferredPlaybackBitrate,
             mediaSourceID: selectedMediaSourceID,
-            startTimeTicks: resolvedStartTimeTicks,
+            startTimeTicks: startTimeTicks,
             subtitleStreamIndex: selectedSubtitleStreamIndex,
             userID: userID
         )
@@ -327,7 +371,7 @@ final class JellyfinService {
         let playbackParameters = Paths.GetPostedPlaybackInfoParameters(
             userID: userID,
             maxStreamingBitrate: quality.preferredPlaybackBitrate,
-            startTimeTicks: resolvedStartTimeTicks,
+            startTimeTicks: startTimeTicks,
             audioStreamIndex: selectedAudioStreamIndex,
             subtitleStreamIndex: selectedSubtitleStreamIndex,
             maxAudioChannels: 6,
@@ -414,7 +458,7 @@ final class JellyfinService {
             burnsSubtitles: burnsSubtitles,
             playMethod: playMethod,
             streamURL: streamURL,
-            startTimeTicks: resolvedStartTimeTicks
+            startTimeTicks: startTimeTicks
         )
     }
 
@@ -504,24 +548,6 @@ final class JellyfinService {
         )
     }
 
-    func subtitleOptions(for item: BaseItemDto) -> [SubtitleOption] {
-        let streams = item.mediaStreams ?? item.mediaSources?.first?.mediaStreams ?? []
-
-        return streams
-            .filter { $0.type == .subtitle }
-            .compactMap { stream in
-                guard let index = stream.index else { return nil }
-
-                return SubtitleOption(
-                    index: index,
-                    language: stream.language ?? "Unknown",
-                    title: stream.displayTitle ?? stream.title ?? stream.language ?? "Subtitle",
-                    isDefault: stream.isDefault ?? false,
-                    isForced: stream.isForced ?? false
-                )
-            }
-    }
-
     private func hasPosterLikeAspectRatio(for item: BaseItemDto) -> Bool {
         guard let aspectRatio = item.primaryImageAspectRatio else {
             return true
@@ -605,11 +631,11 @@ final class JellyfinService {
     }
 
     private func preferredAudioStreamIndex(
-        item: BaseItemDto,
+        streams: [MediaStream],
         mediaSource: MediaSourceInfo?,
         prefersDirectPlayback: Bool
     ) -> Int? {
-        let audioStreams = (mediaSource?.mediaStreams ?? item.mediaStreams ?? []).filter { $0.type == .audio }
+        let audioStreams = streams.filter { $0.type == .audio }
         let defaultIndex = mediaSource?.defaultAudioStreamIndex
             ?? audioStreams.first(where: { $0.isDefault == true })?.index
             ?? audioStreams.first?.index
@@ -682,26 +708,15 @@ final class JellyfinService {
     }
 
     private func preferredSubtitleStreamIndex(
-        item: BaseItemDto,
+        streams: [MediaStream],
         mediaSource: MediaSourceInfo?
     ) -> Int? {
-        let subtitleStreams = (mediaSource?.mediaStreams ?? item.mediaStreams ?? [])
-            .filter { $0.type == .subtitle }
+        let subtitleStreams = streams.filter { $0.type == .subtitle }
 
         return mediaSource?.defaultSubtitleStreamIndex
             ?? subtitleStreams.first(where: { $0.isDefault == true })?.index
             ?? subtitleStreams.first(where: { $0.isForced == true })?.index
     }
-}
-
-struct SubtitleOption: Identifiable, Hashable {
-    let index: Int
-    let language: String
-    let title: String
-    let isDefault: Bool
-    let isForced: Bool
-
-    var id: Int { index }
 }
 
 struct PreparedPlaybackSession {

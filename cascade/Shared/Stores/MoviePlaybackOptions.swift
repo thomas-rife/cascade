@@ -9,15 +9,43 @@ final class MoviePlaybackOptions: ObservableObject {
     @Published private(set) var errorMessage: String?
     @Published var selection = MovieTrackSelection()
 
-    var mediaSource: MediaSourceInfo? { details?.mediaSources?.first }
-    var streams: [MediaStream] { mediaSource?.mediaStreams ?? details?.mediaStreams ?? [] }
+    private weak var detailsService: JellyfinService?
+    private var detailsUserID: String?
 
-    func fileInfo(for movie: BaseItemDto, service: JellyfinService?) -> MovieFileInfo {
+    var mediaSource: MediaSourceInfo? {
+        details?.mediaSource(withID: selection.mediaSourceID)
+    }
+
+    var streams: [MediaStream] { details?.streams(for: mediaSource) ?? [] }
+
+    var versions: [MovieVersion] {
+        (details?.mediaSources ?? []).enumerated().compactMap { index, source in
+            guard let id = source.id, !id.isEmpty else { return nil }
+            let name = source.name?.trimmingCharacters(in: .whitespacesAndNewlines)
+            let filename = source.path?.split(whereSeparator: { $0 == "/" || $0 == "\\" }).last.map(String.init)
+            let title = [name, filename].compactMap { $0 }.first { !$0.isEmpty }
+            return MovieVersion(id: id, title: title ?? "Version \(index + 1)")
+        }
+    }
+
+    func selectVersion(_ version: MovieVersion) {
+        guard version.id != selection.mediaSourceID,
+              details?.mediaSources?.contains(where: { $0.id == version.id }) == true else { return }
+        // Stream indices belong to the selected file.
+        selection = MovieTrackSelection(mediaSourceID: version.id)
+    }
+
+    func prefetchedDetails(for service: JellyfinService, userID: String) -> BaseItemDto? {
+        guard detailsService === service, detailsUserID == userID else { return nil }
+        return details
+    }
+
+    func fileInfo(for movie: BaseItemDto) -> MovieFileInfo {
         MovieFileInfo(
             movie: movie,
             details: details,
-            audioStreamIndex: selection.audioStreamIndex,
-            subtitleOptions: service?.subtitleOptions(for: details ?? movie) ?? []
+            mediaSourceID: selection.mediaSourceID,
+            audioStreamIndex: selection.audioStreamIndex
         )
     }
 
@@ -35,10 +63,14 @@ final class MoviePlaybackOptions: ObservableObject {
         do {
             let item = try await service.fetchMediaDetails(itemID: itemID, userID: userID)
             try Task.checkCancellation()
-            let sourceID = item.mediaSources?.first?.id
-            if details?.id != item.id || selection.mediaSourceID != sourceID {
+            let isSameItem = prefetchedDetails(for: service, userID: userID)?.id == itemID
+            let retainedSource = isSameItem ? selection.mediaSourceID : nil
+            let sourceID = item.mediaSource(withID: retainedSource)?.id
+            if !isSameItem || selection.mediaSourceID != sourceID {
                 selection = MovieTrackSelection(mediaSourceID: sourceID)
             }
+            detailsService = service
+            detailsUserID = userID
             details = item
         } catch {
             guard !Task.isCancelled else { return }
@@ -47,20 +79,50 @@ final class MoviePlaybackOptions: ObservableObject {
     }
 }
 
+struct MovieVersion: Identifiable {
+    let id: String
+    let title: String
+}
+
+extension BaseItemDto {
+    func mediaSource(withID id: String?) -> MediaSourceInfo? {
+        if let id, let source = mediaSources?.first(where: { $0.id == id }) { return source }
+        return mediaSources?.first
+    }
+
+    func streams(for source: MediaSourceInfo?) -> [MediaStream] {
+        if let streams = source?.mediaStreams { return streams }
+        // Item-level streams describe the primary file, and may reuse the indices
+        // from an alternate file for completely different tracks.
+        guard source == nil || source?.id == mediaSources?.first?.id else { return [] }
+        return mediaStreams ?? []
+    }
+}
+
 /// Formats source file details consistently for the iOS and tvOS movie pages.
 struct MovieFileInfo {
     let movie: BaseItemDto
     let details: BaseItemDto?
+    let mediaSourceID: String?
     let audioStreamIndex: Int?
-    let subtitleOptions: [SubtitleOption]
 
-    private var primaryMediaSource: MediaSourceInfo? {
-        details?.mediaSources?.first ?? movie.mediaSources?.first
+    private var item: BaseItemDto { details ?? movie }
+
+    private var mediaSource: MediaSourceInfo? {
+        item.mediaSource(withID: mediaSourceID) ?? movie.mediaSource(withID: mediaSourceID)
+    }
+
+    private var usesPrimarySource: Bool {
+        mediaSource == nil || mediaSource?.id == (item.mediaSources?.first ?? movie.mediaSources?.first)?.id
+    }
+
+    private var streams: [MediaStream] {
+        mediaSource?.mediaStreams ?? (usesPrimarySource ? (item.mediaStreams ?? movie.mediaStreams ?? []) : [])
     }
 
     private var videoStream: MediaStream? {
-        primaryMediaSource?.mediaStreams?.first(where: { $0.type == .video })
-            ?? movie.mediaStreams?.first(where: { $0.type == .video })
+        streams.first(where: { $0.type == .video })
+            ?? (usesPrimarySource ? movie.mediaStreams?.first(where: { $0.type == .video }) : nil)
     }
 
     private var audioStream: MediaStream? {
@@ -69,12 +131,11 @@ struct MovieFileInfo {
     }
 
     private var audioStreams: [MediaStream] {
-        (primaryMediaSource?.mediaStreams ?? details?.mediaStreams ?? movie.mediaStreams ?? [])
-            .filter { $0.type == .audio }
+        streams.filter { $0.type == .audio }
     }
 
     private var defaultAudioStream: MediaStream? {
-        let index = primaryMediaSource?.defaultAudioStreamIndex
+        let index = mediaSource?.defaultAudioStreamIndex
         return audioStreams.first(where: { index != nil && $0.index == index })
             ?? audioStreams.first(where: { $0.isDefault == true })
             ?? audioStreams.first
@@ -98,8 +159,8 @@ struct MovieFileInfo {
     }
 
     private var resolutionText: String? {
-        let width = videoStream?.width ?? movie.width
-        let height = videoStream?.height ?? movie.height
+        let width = videoStream?.width ?? (usesPrimarySource ? movie.width : nil)
+        let height = videoStream?.height ?? (usesPrimarySource ? movie.height : nil)
 
         guard let width, let height else { return nil }
 
@@ -117,10 +178,10 @@ struct MovieFileInfo {
     }
 
     private var bitrateText: String? {
-        let streamBitrate = (primaryMediaSource?.mediaStreams ?? movie.mediaStreams ?? [])
+        let streamBitrate = streams
             .filter { $0.type == .video || $0.type == .audio }
             .compactMap(\.bitRate).reduce(0, +)
-        let bitrate = primaryMediaSource?.bitrate ?? streamBitrate
+        let bitrate = mediaSource?.bitrate ?? streamBitrate
         guard bitrate > 0 else { return nil }
 
         let megabits = Double(bitrate) / 1_000_000
@@ -163,9 +224,9 @@ struct MovieFileInfo {
     }
 
     private var subtitleTracksText: String? {
-        let subtitleTitles = subtitleOptions.map { option in
-            var parts = [option.language.capitalized]
-            if option.isForced {
+        let subtitleTitles = streams.filter { $0.type == .subtitle && $0.index != nil }.map { stream in
+            var parts = [stream.language?.capitalized ?? "Unknown"]
+            if stream.isForced == true {
                 parts.append("Forced")
             }
             return parts.joined(separator: " ")
@@ -176,7 +237,7 @@ struct MovieFileInfo {
     }
 
     private var containerText: String? {
-        primaryMediaSource?.container?.uppercased() ?? movie.container?.uppercased()
+        mediaSource?.container?.uppercased() ?? (usesPrimarySource ? movie.container?.uppercased() : nil)
     }
 
     private var videoCodecText: String? {
@@ -184,7 +245,7 @@ struct MovieFileInfo {
     }
 
     private var filenameText: String? {
-        guard let path = primaryMediaSource?.path ?? details?.path ?? movie.path else { return nil }
+        guard let path = mediaSource?.path ?? (usesPrimarySource ? item.path ?? movie.path : nil) else { return nil }
         return path.split(whereSeparator: { $0 == "/" || $0 == "\\" }).last.map(String.init)
     }
 
@@ -196,6 +257,15 @@ struct MovieFileInfo {
             ("Video Codec", videoCodecText),
             ("Audio Format", audioFormatText)
         ])
+    }
+
+    var glanceRows: [(label: String, value: String)] {
+        Array(availableRows([
+            ("Source Bitrate", bitrateText),
+            ("Audio Language", audioStream?.language?.capitalized),
+            ("Video Codec", videoCodecText),
+            ("Container", containerText)
+        ]).prefix(3))
     }
 
     var rows: [(label: String, value: String)] {

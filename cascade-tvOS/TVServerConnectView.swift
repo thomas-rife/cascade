@@ -76,9 +76,8 @@ struct TVServerConnectView: View {
                                 .font(.title3.weight(.semibold))
                         }
                         .frame(maxWidth: .infinity)
+                        .tvActionLabel()
                     }
-                    .buttonStyle(.borderedProminent)
-                    .controlSize(.large)
                     .disabled(isConnecting)
 
                     if let errorMessage {

@@ -9,149 +9,26 @@ import AVKit
 import SwiftUI
 import JellyfinAPI
 
-private enum ShowOrganization: String, CaseIterable, Identifiable {
-    case recentlyAdded
-    case alphabetical
-    case releaseYear
-
-    var id: String { rawValue }
-
-    var title: String {
-        switch self {
-        case .recentlyAdded:
-            return "Recently Added"
-        case .alphabetical:
-            return "Alphabetical"
-        case .releaseYear:
-            return "Release Year"
-        }
-    }
-}
-
 struct ShowsView: View {
     @EnvironmentObject private var sessionStore: SessionStore
     @ObservedObject var homeStore: HomeStore
 
-    @State private var organization: ShowOrganization = .recentlyAdded
-
-    private let columns = PosterStyle.gridColumns
-
     var body: some View {
-        NavigationStack {
-            Group {
-                if homeStore.isLoading {
-                    ProgressView("Loading shows...")
-                } else {
-                    ScrollView {
-                        VStack(alignment: .leading, spacing: 24) {
-                            if groupedShows.isEmpty {
-                                Text("No shows found.")
-                                    .foregroundStyle(.secondary)
-                                    .padding(.horizontal)
-                            } else {
-                                ForEach(Array(groupedShows.enumerated()), id: \.offset) { _, group in
-                                    VStack(alignment: .leading, spacing: 12) {
-                                        if !group.title.isEmpty {
-                                            Text(group.title)
-                                                .font(.title3.weight(.semibold))
-                                                .padding(.horizontal)
-                                        }
-
-                                        LazyVGrid(columns: columns, spacing: PosterStyle.verticalSpacing) {
-                                            ForEach(Array(group.shows.enumerated()), id: \.offset) { _, show in
-                                                NavigationLink {
-                                                    ShowDetailView(
-                                                        show: show,
-                                                        posterURL: sessionStore.service?.posterURL(for: show, maxHeight: 900)
-                                                    )
-                                                } label: {
-                                                    ShowPosterCard(
-                                                        show: show,
-                                                        posterURL: sessionStore.service?.posterURL(for: show)
-                                                    )
-                                                }
-                                                .buttonStyle(.plain)
-                                            }
-                                        }
-                                        .padding(.horizontal)
-                                    }
-                                }
-                            }
-
-                            if let errorMessage = homeStore.errorMessage {
-                                Text(errorMessage)
-                                    .foregroundStyle(.red)
-                                    .padding(.horizontal)
-                            }
-                        }
-                        .padding(.vertical)
-                    }
-                    .scrollEdgeEffectStyle(.soft, for: .top)
-                    .refreshable {
-                        homeStore.reset()
-                        await homeStore.load(using: sessionStore)
-                    }
-                }
+        LibraryPosterView(
+            title: "Shows",
+            emptyMessage: "No shows found.",
+            items: homeStore.shows,
+            homeStore: homeStore
+        ) { show in
+            NavigationLink {
+                ShowDetailView(
+                    show: show,
+                    posterURL: sessionStore.service?.posterURL(for: show, maxHeight: 900)
+                )
+            } label: {
+                ShowPosterCard(show: show, posterURL: sessionStore.service?.posterURL(for: show))
             }
-            .navigationTitle("Shows")
-            .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Menu {
-                        ForEach(ShowOrganization.allCases) { option in
-                            Button {
-                                organization = option
-                            } label: {
-                                if organization == option {
-                                    Label(option.title, systemImage: "checkmark")
-                                } else {
-                                    Text(option.title)
-                                }
-                            }
-                        }
-                    } label: {
-                        Image(systemName: "line.3.horizontal.decrease")
-                    }
-                }
-            }
-        }
-        .task(id: sessionStore.activeAccount?.userID) {
-            await homeStore.load(using: sessionStore)
-        }
-    }
-
-    private var groupedShows: [(title: String, shows: [BaseItemDto])] {
-        switch organization {
-        case .recentlyAdded:
-            return [("", homeStore.shows)]
-
-        case .alphabetical:
-            let groups = Dictionary(grouping: homeStore.shows) { show in
-                let first = show.name?.trimmingCharacters(in: .whitespacesAndNewlines).first
-                return first.map { String($0).uppercased() } ?? "#"
-            }
-
-            return groups
-                .map { (title: $0.key, shows: sortShows($0.value)) }
-                .sorted { $0.title < $1.title }
-
-        case .releaseYear:
-            let groups = Dictionary(grouping: homeStore.shows) { show in
-                show.productionYear.map(String.init) ?? "Unknown Year"
-            }
-
-            return groups
-                .map { (title: $0.key, shows: sortShows($0.value)) }
-                .sorted { lhs, rhs in
-                    if lhs.title == "Unknown Year" { return false }
-                    if rhs.title == "Unknown Year" { return true }
-                    return lhs.title > rhs.title
-                }
-        }
-    }
-
-    private func sortShows(_ shows: [BaseItemDto]) -> [BaseItemDto] {
-        shows.sorted {
-            ($0.name ?? "Untitled").localizedCaseInsensitiveCompare($1.name ?? "Untitled") == .orderedAscending
+            .buttonStyle(.plain)
         }
     }
 }
@@ -481,7 +358,7 @@ private struct EpisodeRailSection: View {
                 .font(.title3.weight(.semibold))
 
             ScrollView(.horizontal, showsIndicators: false) {
-                LazyHStack(alignment: .top, spacing: PosterStyle.horizontalSpacing) {
+                LazyHStack(alignment: .top, spacing: 16) {
                     ForEach(Array(episodes.enumerated()), id: \.offset) { _, episode in
                         EpisodeCard(
                             episode: episode,

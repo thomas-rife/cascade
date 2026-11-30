@@ -12,37 +12,27 @@ import JellyfinAPI
 import UIKit
 #endif
 
-enum PosterLayout {
-    case rail
-    case grid
-}
-
 enum PosterStyle {
     static let posterAspectRatio: CGFloat = 2 / 3
-    static let horizontalPadding: CGFloat = 16
-    static let horizontalSpacing: CGFloat = 16
+    static let horizontalPadding: CGFloat = 14
+    static let horizontalSpacing: CGFloat = 12
     static let verticalSpacing: CGFloat = 20
-    static let gridColumnCount = 3
     static let cornerRadius: CGFloat = 12
 
-    static var railWidth: CGFloat { cardWidth }
-
-    static var cardWidth: CGFloat {
-        #if canImport(UIKit)
-        let screenWidth = UIScreen.main.bounds.width
-        #else
-        let screenWidth: CGFloat = 390
-        #endif
-
-        let totalSpacing = (horizontalPadding * 2) + (horizontalSpacing * CGFloat(gridColumnCount - 1))
-        return floor((screenWidth - totalSpacing) / CGFloat(gridColumnCount))
+    static func cardWidth(in viewportWidth: CGFloat) -> CGFloat {
+        let count = CGFloat(columnCount(in: viewportWidth))
+        let spacing = horizontalPadding * 2 + horizontalSpacing * (count - 1)
+        return max(0, (viewportWidth - spacing) / count)
     }
 
-    static var gridColumns: [GridItem] {
-        Array(
-            repeating: GridItem(.fixed(cardWidth), spacing: horizontalSpacing),
-            count: gridColumnCount
-        )
+    static func gridColumns(in viewportWidth: CGFloat) -> [GridItem] {
+        Array(repeating: GridItem(.flexible(), spacing: horizontalSpacing),
+              count: columnCount(in: viewportWidth))
+    }
+
+    private static func columnCount(in viewportWidth: CGFloat) -> Int {
+        let availableWidth = viewportWidth - horizontalPadding * 2
+        return max(3, Int((availableWidth + horizontalSpacing) / (144 + horizontalSpacing)))
     }
 }
 
@@ -56,7 +46,7 @@ struct MovieRailSection: View {
         VStack(alignment: .leading, spacing: 12) {
             Text(title)
                 .font(.title3.weight(.semibold))
-                .padding(.horizontal)
+                .padding(.horizontal, PosterStyle.horizontalPadding)
 
             HorizontalMovieRail(
                 movies: movies,
@@ -76,19 +66,21 @@ struct HorizontalMovieRail: View {
         if movies.isEmpty {
             Text(emptyText)
                 .foregroundStyle(.secondary)
-                .padding(.horizontal)
+                .padding(.horizontal, PosterStyle.horizontalPadding)
         } else {
             ScrollView(.horizontal, showsIndicators: false) {
                 LazyHStack(alignment: .top, spacing: PosterStyle.horizontalSpacing) {
                     ForEach(Array(movies.enumerated()), id: \.offset) { _, movie in
                         MoviePosterCard(
                             movie: movie,
-                            posterURL: service?.posterURL(for: movie),
-                            layout: .rail
+                            posterURL: service?.posterURL(for: movie)
                         )
+                        .containerRelativeFrame(.horizontal) { width, _ in
+                            PosterStyle.cardWidth(in: width)
+                        }
                     }
                 }
-                .padding(.horizontal)
+                .padding(.horizontal, PosterStyle.horizontalPadding)
             }
         }
     }
@@ -99,21 +91,22 @@ struct MoviePosterGridView: View {
     let movies: [BaseItemDto]
     let service: JellyfinService?
 
-    private let columns = PosterStyle.gridColumns
+    @State private var viewportWidth: CGFloat = 0
 
     var body: some View {
         ScrollView {
-            LazyVGrid(columns: columns, spacing: PosterStyle.verticalSpacing) {
+            LazyVGrid(columns: PosterStyle.gridColumns(in: viewportWidth), spacing: PosterStyle.verticalSpacing) {
                 ForEach(Array(movies.enumerated()), id: \.offset) { _, movie in
                     MoviePosterCard(
                         movie: movie,
-                        posterURL: service?.posterURL(for: movie),
-                        layout: .grid
+                        posterURL: service?.posterURL(for: movie)
                     )
                 }
             }
-            .padding()
+            .padding(.horizontal, PosterStyle.horizontalPadding)
+            .padding(.vertical)
         }
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { viewportWidth = $0 }
         .scrollEdgeEffectStyle(.soft, for: .top)
         .navigationTitle(title)
     }
@@ -122,7 +115,6 @@ struct MoviePosterGridView: View {
 struct MoviePosterCard: View {
     let movie: BaseItemDto
     let posterURL: URL?
-    let layout: PosterLayout
 
     var body: some View {
         NavigationLink {
@@ -137,8 +129,7 @@ struct MoviePosterCard: View {
                     systemImageName: "film",
                     posterURL: posterURL
                 )
-                .frame(width: width)
-                .frame(maxWidth: layout == .grid ? .infinity : nil)
+                .frame(maxWidth: .infinity)
 
                 if posterURL == nil {
                     Text(movie.name ?? "Untitled")
@@ -153,20 +144,10 @@ struct MoviePosterCard: View {
                         .foregroundStyle(.secondary)
                 }
             }
-            .frame(maxWidth: layout == .grid ? .infinity : nil, alignment: .leading)
-            .frame(width: width, alignment: .leading)
+            .frame(maxWidth: .infinity, alignment: .leading)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-    }
-
-    private var width: CGFloat? {
-        switch layout {
-        case .rail:
-            return PosterStyle.railWidth
-        case .grid:
-            return PosterStyle.cardWidth
-        }
     }
 }
 
@@ -248,10 +229,11 @@ struct MovieDetailView: View {
     @State private var playbackError: String?
     @State private var isExpanded: Bool = false
     @State private var isPresentingMediaInfo = false
-    @State private var infoButtonFrame: CGRect = .zero
+    @State private var viewportWidth: CGFloat = 0
     @StateObject private var playbackOptions = MoviePlaybackOptions()
 
     private let topBleedHeight: CGFloat = 220
+    private var usesWideLayout: Bool { viewportWidth >= 620 }
 
     var body: some View {
         NavigationStack {
@@ -260,95 +242,26 @@ struct MovieDetailView: View {
                     .ignoresSafeArea()
 
                 ScrollView {
-                    VStack(alignment: .leading, spacing: 20) {
-                        posterContainer
-
-                        heroDetailsSection
-
-                        VStack(alignment: .leading, spacing: 10) {
-                            HStack {
-                                Text("About")
-                                    .font(.title3)
-                                    .bold()
-
-                                Spacer()
-
-                                Button(action: {
-                                    isExpanded.toggle()
-                                }) {
-                                    Image(systemName: isExpanded ? "chevron.up" : "chevron.down")
-                                }
-                                .buttonStyle(.plain)
-                            }
-
-                            if let overview = movie.overview, !overview.isEmpty {
-                                Text(overview)
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
-                                    .lineLimit(isExpanded ? nil : 2)
-                            } else {
-                                Text("No description available.")
-                                    .foregroundStyle(.secondary)
-                            }
-
-                            if let playbackError {
-                                Text(playbackError)
-                                    .font(.footnote)
-                                    .foregroundStyle(.red)
-                            }
+                    if usesWideLayout {
+                        wideDetailContent
+                    } else {
+                        VStack(alignment: .leading, spacing: 20) {
+                            posterContainer
+                            movieDetails
+                                .padding(.horizontal)
                         }
-                        .padding(.horizontal)
-
-                        VStack(alignment: .leading, spacing: 10) {
-                            Text("Information")
-                                .font(.title3)
-                                .bold()
-
-                            if let genres = movie.genres, !genres.isEmpty {
-                                InfoRow(label: "Genres", value: genres.joined(separator: ", "))
-                            }
-
-                            if let genreItems = movie.genreItems, !genreItems.isEmpty {
-                                InfoRow(label: "Genre Items", value: genreItems.compactMap(\.name).joined(separator: ", "))
-                            }
-
-                            if let studios = movie.studios, !studios.isEmpty {
-                                InfoRow(label: "Studios", value: studios.compactMap(\.name).joined(separator: ", "))
-                            }
-
-                            if let taglines = movie.taglines, !taglines.isEmpty {
-                                InfoRow(label: "Taglines", value: taglines.joined(separator: " • "))
-                            }
-
-                            if let officialRating = movie.officialRating, !officialRating.isEmpty {
-                                InfoRow(label: "Official Rating", value: officialRating)
-                            }
-
-                            if let communityRating = movie.communityRating {
-                                InfoRow(label: "Audience Rating", value: String(format: "%.1f", communityRating))
-                            }
-
-                            if let criticRating = movie.criticRating {
-                                InfoRow(label: "Critic Rating", value: String(format: "%.1f", criticRating))
-                            }
-
-                            if let productionYear = movie.productionYear {
-                                InfoRow(label: "Release Year", value: String(productionYear))
-                            }
-
-                            if let premiereDate = movie.premiereDate {
-                                InfoRow(label: "Premiere Date", value: premiereDate.formatted(date: .abbreviated, time: .omitted))
-                            }
-                        }
-                        .cardSurface()
-                        .padding(.horizontal)
+                        .padding(.bottom)
                     }
-                    .padding(.bottom)
+                }
+                .onGeometryChange(for: CGFloat.self) { proxy in
+                    proxy.size.width
+                } action: { width in
+                    viewportWidth = width
                 }
             }
             .navigationBarTitleDisplayMode(.inline)
-            .toolbarBackground(.hidden, for: .navigationBar)
-            .toolbarColorScheme(.dark, for: .navigationBar)
+            .toolbarBackground(usesWideLayout ? .automatic : .hidden, for: .navigationBar)
+            .toolbarColorScheme(usesWideLayout ? nil : .dark, for: .navigationBar)
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button {
@@ -359,30 +272,10 @@ struct MovieDetailView: View {
                     }
                     .accessibilityLabel("File Info")
                     .accessibilityIdentifier("movie.fileInfo")
-                    .onGeometryChange(for: CGRect.self) { proxy in
-                        proxy.frame(in: .global)
-                    } action: { frame in
-                        infoButtonFrame = frame
-                    }
                 }
             }
         }
-        .ignoresSafeArea(edges: .top)
-        .toolbarBackground(.hidden, for: .navigationBar)
-        .overlay {
-            GeometryReader { proxy in
-                if infoButtonFrame.height > 0 {
-                    let origin = proxy.frame(in: .global).origin
-                    MovieTrackSelector(options: playbackOptions, retry: reloadMediaDetails)
-                        .modifier(MoviePosterControlStyle())
-                        .accessibilityIdentifier("movie.trackSelector")
-                        .position(
-                            x: infoButtonFrame.midX - origin.x,
-                            y: infoButtonFrame.midY - origin.y + MoviePosterControlStyle.diameter + 8
-                        )
-                }
-            }
-        }
+        .ignoresSafeArea(edges: usesWideLayout ? [] : .top)
         .fullScreenCover(isPresented: $isPresentingPlayer, onDismiss: stopPlayback) {
             if let player {
                 NativeVideoPlayerView(player: player)
@@ -402,11 +295,117 @@ struct MovieDetailView: View {
         }
     }
 
+    private var wideDetailContent: some View {
+        HStack(alignment: .top, spacing: 28) {
+            Rectangle()
+                .fill(Color.secondary.opacity(0.12))
+                .aspectRatio(PosterStyle.posterAspectRatio, contentMode: .fit)
+                .overlay { poster }
+                .clipShape(RoundedRectangle(cornerRadius: 18))
+                .frame(width: min(viewportWidth * 0.34, 340))
+                .accessibilityIdentifier("movie.widePoster")
+
+            movieDetails
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .padding(24)
+        .frame(maxWidth: 1200)
+        .frame(maxWidth: .infinity)
+    }
+
+    private var movieDetails: some View {
+        VStack(alignment: .leading, spacing: 20) {
+            heroDetailsSection
+            aboutSection
+            informationSection
+        }
+    }
+
+    private var aboutSection: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Text("About")
+                    .font(.title3)
+                    .bold()
+
+                Spacer()
+
+                Button(action: {
+                    isExpanded.toggle()
+                }) {
+                    Image(systemName: isExpanded ? "chevron.up" : "chevron.down")
+                }
+                .buttonStyle(.plain)
+            }
+
+            if let overview = movie.overview, !overview.isEmpty {
+                Text(overview)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(isExpanded ? nil : 2)
+            } else {
+                Text("No description available.")
+                    .foregroundStyle(.secondary)
+            }
+
+            if let playbackError {
+                Text(playbackError)
+                    .font(.footnote)
+                    .foregroundStyle(.red)
+            }
+        }
+    }
+
+    private var informationSection: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("Information")
+                .font(.title3)
+                .bold()
+
+            if let genres = movie.genres, !genres.isEmpty {
+                InfoRow(label: "Genres", value: genres.joined(separator: ", "))
+            }
+
+            if let genreItems = movie.genreItems, !genreItems.isEmpty {
+                InfoRow(label: "Genre Items", value: genreItems.compactMap(\.name).joined(separator: ", "))
+            }
+
+            if let studios = movie.studios, !studios.isEmpty {
+                InfoRow(label: "Studios", value: studios.compactMap(\.name).joined(separator: ", "))
+            }
+
+            if let taglines = movie.taglines, !taglines.isEmpty {
+                InfoRow(label: "Taglines", value: taglines.joined(separator: " • "))
+            }
+
+            if let officialRating = movie.officialRating, !officialRating.isEmpty {
+                InfoRow(label: "Official Rating", value: officialRating)
+            }
+
+            if let communityRating = movie.communityRating {
+                InfoRow(label: "Audience Rating", value: String(format: "%.1f", communityRating))
+            }
+
+            if let criticRating = movie.criticRating {
+                InfoRow(label: "Critic Rating", value: String(format: "%.1f", criticRating))
+            }
+
+            if let productionYear = movie.productionYear {
+                InfoRow(label: "Release Year", value: String(productionYear))
+            }
+
+            if let premiereDate = movie.premiereDate {
+                InfoRow(label: "Premiere Date", value: premiereDate.formatted(date: .abbreviated, time: .omitted))
+            }
+        }
+        .cardSurface()
+    }
+
     private var posterContainer: some View {
         Rectangle()
             .fill(Color.secondary.opacity(0.12))
             .frame(maxWidth: .infinity)
-            .frame(height: 620)
+            .aspectRatio(PosterStyle.posterAspectRatio, contentMode: .fit)
             .background(alignment: .top) {
                 topBleedBackground
                     .offset(y: -topBleedHeight)
@@ -492,8 +491,44 @@ struct MovieDetailView: View {
             .buttonStyle(.plain)
             .disabled(isPreparingPlayback)
             .padding(.top, 6)
+
+            playbackControls
         }
-        .padding(.horizontal)
+    }
+
+    private var playbackControls: some View {
+        let versions = playbackOptions.versions
+        let currentVersion = versions.first { $0.id == playbackOptions.selection.mediaSourceID }
+            ?? versions.first
+
+        return HStack(spacing: 10) {
+            MovieTrackSelector(options: playbackOptions, retry: reloadMediaDetails)
+                .accessibilityIdentifier("movie.trackSelector")
+
+            if versions.count > 1 {
+                Menu {
+                    ForEach(versions) { version in
+                        Button {
+                            playbackOptions.selectVersion(version)
+                        } label: {
+                            if version.id == currentVersion?.id {
+                                Label(version.title, systemImage: "checkmark")
+                            } else {
+                                Text(version.title)
+                            }
+                        }
+                    }
+                } label: {
+                    MoviePlaybackPill(title: currentVersion?.title ?? "Version", systemImage: "square.stack")
+                }
+                .accessibilityLabel("Movie Version")
+                .accessibilityValue(currentVersion?.title ?? "")
+                .accessibilityIdentifier("movie.versionSelector")
+            }
+        }
+        .buttonStyle(.plain)
+        .tint(.primary)
+        .disabled(isPreparingPlayback)
     }
 
     private var topBleedBackground: some View {
@@ -577,7 +612,7 @@ struct MovieDetailView: View {
     }
 
     private var runtimeText: String? {
-        guard let ticks = movie.runTimeTicks, ticks > 0 else { return nil }
+        guard let ticks = playbackOptions.mediaSource?.runTimeTicks ?? movie.runTimeTicks, ticks > 0 else { return nil }
         let totalSeconds = ticks / 10_000_000
         let totalMinutes = totalSeconds / 60
         let hours = totalMinutes / 60
@@ -591,7 +626,7 @@ struct MovieDetailView: View {
     }
 
     private var fileInfo: MovieFileInfo {
-        playbackOptions.fileInfo(for: movie, service: sessionStore.service)
+        playbackOptions.fileInfo(for: movie)
     }
 
     private func reloadMediaDetails() {
@@ -622,7 +657,8 @@ struct MovieDetailView: View {
                 for: movie,
                 userID: account.userID,
                 quality: settingsStore.playbackQuality,
-                trackSelection: playbackOptions.selection
+                trackSelection: playbackOptions.selection,
+                prefetchedDetails: playbackOptions.prefetchedDetails(for: service, userID: account.userID)
             )
 
             let player = try await playbackSession.makePlayer()
@@ -663,20 +699,6 @@ struct MovieDetailView: View {
                 continuation.resume()
             }
         }
-    }
-}
-
-private struct MoviePosterControlStyle: ViewModifier {
-    static let diameter: CGFloat = 44
-
-    func body(content: Content) -> some View {
-        content
-            .font(.headline)
-            .tint(.white)
-            .buttonStyle(.plain)
-            .frame(width: Self.diameter, height: Self.diameter)
-            .contentShape(Circle())
-            .glassEffect(.regular.interactive(), in: Circle())
     }
 }
 
