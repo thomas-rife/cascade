@@ -44,7 +44,6 @@ struct MediaDetailLayout<Poster: View, Details: View>: View {
             // The strip over the artwork is always dimmed, so keep the status bar and buttons light on it.
             .toolbarColorScheme(columns == nil ? .dark : nil, for: .navigationBar)
         }
-        .modifier(DuoFoldMotion())
         .navigationBarTitleDisplayMode(.inline)
     }
 
@@ -149,7 +148,6 @@ struct MediaDetailLayout<Poster: View, Details: View>: View {
                 .frame(width: posterWidth, height: posterWidth / aspectRatio)
                 .clipShape(RoundedRectangle(cornerRadius: 18))
                 .accessibilityIdentifier(posterAccessibilityID)
-                .modifier(DuoFoldDisplacement(direction: columns.hasCrease ? -1 : 0))
                 .padding(.top, padding)
                 .frame(width: columns.left)
                 .environment(\.layoutDirection, layoutDirection)
@@ -158,7 +156,6 @@ struct MediaDetailLayout<Poster: View, Details: View>: View {
                 details()
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(padding)
-                    .modifier(DuoFoldDisplacement(direction: columns.hasCrease ? 1 : 0))
             }
             .frame(width: columns.right)
             .environment(\.layoutDirection, layoutDirection)
@@ -170,7 +167,6 @@ struct MediaDetailLayout<Poster: View, Details: View>: View {
         let left: CGFloat
         let right: CGFloat
         let gap: CGFloat
-        let hasCrease: Bool
     }
 
     private func columns(in geometry: GeometryProxy) -> Columns? {
@@ -178,14 +174,23 @@ struct MediaDetailLayout<Poster: View, Details: View>: View {
         var left = width / 2
         var rightStart = left
 
-        let crease = DuoFoldMotion.verticalCrease(in: geometry)
-        if let crease {
+        if let crease = verticalCrease(in: geometry) {
             left = crease.minX
             rightStart = crease.maxX
         }
 
         let right = width - rightStart
         guard left >= minimumPaneWidth, right >= minimumPaneWidth else { return nil }
-        return Columns(left: left, right: right, gap: rightStart - left, hasCrease: crease != nil)
+        return Columns(left: left, right: right, gap: rightStart - left)
+    }
+
+    /// The screen division on a dual-screen device, so neither pane sits under it.
+    private func verticalCrease(in geometry: GeometryProxy) -> CGRect? {
+        guard #available(iOS 27.1, *) else { return nil }
+
+        let width = geometry.size.width
+        return geometry.reservedRegions(kind: .division, options: .includeInactive, layoutDirectionBehavior: .fixed)
+            .map(\.frame)
+            .first { $0.height > $0.width && $0.midX > 0 && $0.midX < width }
     }
 }
