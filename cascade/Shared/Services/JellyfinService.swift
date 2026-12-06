@@ -96,7 +96,7 @@ final class JellyfinService {
                 isRecursive: true,
                 sortOrder: [.descending],
                 parentID: parentID,
-                fields: [.overview, .mediaStreams, .path, .dateCreated], includeItemTypes: [.movie],
+                fields: [.overview, .mediaStreams, .path, .dateCreated, .genres], includeItemTypes: [.movie],
                 sortBy: [.dateCreated],
                 enableUserData: true, enableImages: true
             ))
@@ -112,13 +112,38 @@ final class JellyfinService {
                 isRecursive: true,
                 sortOrder: [.descending],
                 parentID: parentID,
-                fields: [.overview, .mediaStreams, .dateCreated, .dateLastMediaAdded], includeItemTypes: [.series],
+                fields: [.overview, .dateCreated, .dateLastMediaAdded, .genres], includeItemTypes: [.series],
                 sortBy: [.dateLastContentAdded, .dateCreated],
                 enableUserData: true, enableImages: true
             ))
         ).value
 
         return result.items ?? []
+    }
+
+    /// A random handful of movies sharing the given genre, excluding the current one.
+    func fetchRelatedMovies(genre: String, excluding itemID: String?, userID: String, limit: Int = 12) async throws -> [BaseItemDto] {
+        let result = try await client.send(
+            Paths.getItems(parameters: .init(
+                userID: userID,
+                excludeItemIDs: itemID.map { [$0] },
+                limit: limit,
+                isRecursive: true,
+                includeItemTypes: [.movie],
+                sortBy: [.random],
+                genres: [genre],
+                enableUserData: true, enableImages: true
+            ))
+        ).value
+        return result.items ?? []
+    }
+
+    /// Uses Jellyfin's per-user favorites so the flag syncs with other clients.
+    func setFavorite(itemID: String, userID: String, isFavorite: Bool) async throws -> Bool {
+        let request = isFavorite
+            ? Paths.markFavoriteItem(itemID: itemID, userID: userID)
+            : Paths.unmarkFavoriteItem(itemID: itemID, userID: userID)
+        return try await client.send(request).value.isFavorite ?? isFavorite
     }
 
     func fetchResumeItems(userID: String, limit: Int? = nil) async throws -> [BaseItemDto] {
@@ -145,9 +170,8 @@ final class JellyfinService {
                 seriesID: seriesID,
                 parameters: .init(
                     userID: userID,
-                    fields: [.overview, .mediaStreams],
-                    enableImages: true,
-                    enableUserData: true
+                    enableImages: false,
+                    enableUserData: false
                 )
             )
         ).value
@@ -155,30 +179,72 @@ final class JellyfinService {
         return result.items ?? []
     }
 
-    func nextEpisode(userID: String, seriesID: String) async throws -> BaseItemDto? {
-        let result = try await client.send(Paths.getNextUp(parameters: .init(
-            userID: userID, limit: 1, seriesID: seriesID, enableUserData: true,
-            isDisableFirstEpisode: false, enableResumable: true, enableRewatching: true
-        ))).value
-        return result.items?.first
+    /// Fetches every episode for a series across all seasons.
+    ///
+    /// Uses `GET /Shows/{seriesId}/Episodes` without a season filter so the
+    /// complete collection is retrieved. Paginates via `startIndex`/`limit`
+    /// until the server reports that no more episodes exist.
+    func fetchAllEpisodes(userID: String, seriesID: String, includeRailDetails: Bool = false) async throws -> [BaseItemDto] {
+        let pageSize = 200
+        var all: [BaseItemDto] = []
+        var startIndex = 0
+
+        while true {
+            let result = try await client.send(
+                Paths.getEpisodes(
+                    seriesID: seriesID,
+                    parameters: .init(
+                        userID: userID,
+                        fields: includeRailDetails ? [.overview] : nil,
+                        isMissing: includeRailDetails ? nil : false,
+                        startIndex: startIndex,
+                        limit: pageSize,
+                        enableImages: includeRailDetails,
+                        enableUserData: includeRailDetails
+                    )
+                )
+            ).value
+
+            let items = result.items ?? []
+            all.append(contentsOf: items)
+            if items.isEmpty { break }
+            if let total = result.totalRecordCount {
+                if all.count >= total { break }
+            } else if items.count < pageSize {
+                break
+            }
+            startIndex += items.count
+        }
+
+        return all
     }
 
-    func fetchEpisodes(userID: String, seriesID: String, seasonID: String) async throws -> [BaseItemDto] {
-        let result = try await client.send(
-            Paths.getEpisodes(
-                seriesID: seriesID,
-                parameters: .init(
-                    userID: userID,
-                    fields: [.overview, .mediaStreams],
-                    seasonID: seasonID,
-                    enableImages: true,
-                    enableUserData: true,
-                    sortBy: .sortName
-                )
-            )
-        ).value
+    /// Authenticated URL for a person's primary portrait.
+    ///
+    /// Person portraits are served through the item image endpoint
+    /// (GET /Items/{personId}/Images/Primary). The person's primary image tag
+    /// is included for cache invalidation. Returns nil when the credit has no
+    /// id or no primary image tag — the UI should show a placeholder.
+    func personPortraitURL(
+        for credit: PersonCredit,
+        maxWidth: Int = 300,
+        maxHeight: Int = 400
+    ) -> URL? {
+        guard let id = credit.id, !id.isEmpty else { return nil }
+        guard let tag = credit.primaryImageTag, !tag.isEmpty else { return nil }
 
-        return result.items ?? []
+        let request = Paths.getItemImage(
+            itemID: id,
+            imageType: "Primary",
+            parameters: .init(
+                maxWidth: maxWidth,
+                maxHeight: maxHeight,
+                quality: 90,
+                tag: tag
+            )
+        )
+
+        return client.url(with: request, queryAPIKey: true)
     }
 
     func posterURL(for item: BaseItemDto, maxHeight: Int = 420) -> URL? {
@@ -264,13 +330,86 @@ final class JellyfinService {
             return try await request.value
         }
 
-        // The movie page and an early Play press can wait for the same lookup.
+        // The detail page and an early Play press can share the full item lookup.
+        // The single-item endpoint includes credits, versions, and media streams.
         let request = Task {
             defer { mediaDetailsTasks[key] = nil }
             return try await client.send(Paths.getItem(itemID: itemID, userID: userID)).value
         }
         mediaDetailsTasks[key] = request
         return try await request.value
+    }
+
+    /// Where the intro and end credits are, in seconds. Prefers Jellyfin media segments
+    /// (10.10+ with a segment provider), then chapters named like an intro or credits.
+    func fetchPlaybackMarkers(itemID: String, userID: String) async -> PlaybackMarkers {
+        async let segments = try? client.send(
+            Paths.getItemSegments(itemID: itemID, includeSegmentTypes: [.intro, .outro])
+        ).value.items
+        async let item = try? fetchMediaDetails(itemID: itemID, userID: userID)
+
+        func seconds(_ ticks: Int?) -> TimeInterval? { ticks.map { TimeInterval($0) / 10_000_000 } }
+
+        var markers = PlaybackMarkers()
+        let segmentList = await segments ?? []
+        if let intro = segmentList.first(where: { $0.type == .intro }),
+           let start = seconds(intro.startTicks), let end = seconds(intro.endTicks), end > start {
+            markers.intro = start..<end
+        }
+        markers.creditsStart = segmentList
+            .filter { $0.type == .outro }
+            .compactMap { seconds($0.startTicks) }
+            .max()
+
+        guard markers.intro == nil || markers.creditsStart == nil, let item = await item else { return markers }
+        let runtime = seconds(item.runTimeTicks)
+        let chapters = (item.chapters ?? [])
+            .compactMap { chapter -> (name: String, start: TimeInterval)? in
+                guard let name = chapter.name?.lowercased(), let start = seconds(chapter.startPositionTicks) else { return nil }
+                return (name, start)
+            }
+            .sorted { $0.start < $1.start }
+
+        if markers.intro == nil,
+           let index = chapters.firstIndex(where: { $0.name.contains("intro") || $0.name == "opening" }),
+           index + 1 < chapters.count,
+           // An intro near the start, ending at the next chapter.
+           runtime.map({ chapters[index].start < $0 * 0.4 }) ?? true {
+            markers.intro = chapters[index].start..<chapters[index + 1].start
+        }
+
+        if markers.creditsStart == nil {
+            markers.creditsStart = chapters
+                .filter { $0.name.contains("credit") || $0.name == "outro" || $0.name == "ending" }
+                .map(\.start)
+                // Ignore chapters that would cut off most of the episode.
+                .filter { start in runtime.map { start > $0 * 0.5 } ?? true }
+                .max()
+        }
+        return markers
+    }
+
+    /// The next unwatched episode of each show in progress. Episodes partway through
+    /// are left to Continue Watching.
+    func fetchNextUp(userID: String, limit: Int = 20) async throws -> [BaseItemDto] {
+        let result = try await client.send(
+            Paths.getNextUp(parameters: .init(
+                userID: userID,
+                limit: limit,
+                fields: [.overview],
+                enableImages: true,
+                enableUserData: true,
+                enableResumable: false
+            ))
+        ).value
+        return result.items ?? []
+    }
+
+    func setPlayed(itemID: String, userID: String, isPlayed: Bool) async throws -> Bool {
+        let request = isPlayed
+            ? Paths.markPlayedItem(itemID: itemID, userID: userID)
+            : Paths.markUnplayedItem(itemID: itemID, userID: userID)
+        return try await client.send(request).value.isPlayed ?? isPlayed
     }
 
     func preparePlaybackSession(

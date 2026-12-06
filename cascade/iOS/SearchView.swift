@@ -11,6 +11,7 @@ import JellyfinAPI
 struct SearchView: View {
     @EnvironmentObject private var sessionStore: SessionStore
     @ObservedObject var homeStore: HomeStore
+    var isSearchFocused: FocusState<Bool>.Binding
     @State private var query = ""
 
     var body: some View {
@@ -78,6 +79,7 @@ struct SearchView: View {
             .navigationTitle("Search")
         }
         .searchable(text: $query, prompt: "Search movies and shows")
+        .searchFocused(isSearchFocused)
         .task(id: sessionStore.activeAccount?.userID) {
             await homeStore.load(using: sessionStore)
         }
@@ -105,7 +107,8 @@ struct SearchView: View {
 }
 
 #Preview {
-    SearchView(homeStore: HomeStore())
+    @Previewable @FocusState var isSearchFocused: Bool
+    SearchView(homeStore: HomeStore(), isSearchFocused: $isSearchFocused)
         .environmentObject(SessionStore())
 }
 

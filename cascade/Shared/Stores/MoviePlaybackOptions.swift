@@ -8,6 +8,8 @@ final class MoviePlaybackOptions: ObservableObject {
     @Published private(set) var isLoading = true
     @Published private(set) var errorMessage: String?
     @Published var selection = MovieTrackSelection()
+    /// Quality for plays started from this page; nil follows Settings.
+    @Published var qualityOverride: PlaybackQualityPreset?
 
     private weak var detailsService: JellyfinService?
     private var detailsUserID: String?

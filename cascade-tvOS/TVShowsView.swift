@@ -10,6 +10,7 @@ import SwiftUI
 struct TVShowsView: View {
     @EnvironmentObject private var sessionStore: SessionStore
     @ObservedObject var homeStore: HomeStore
+    @State private var filter = TVLibraryFilter()
 
     var body: some View {
         NavigationStack {
@@ -19,11 +20,19 @@ struct TVShowsView: View {
                 } else if let errorMessage = homeStore.errorMessage {
                     ContentUnavailableView("Unable to Load Shows", systemImage: "exclamationmark.triangle", description: Text(errorMessage))
                 } else {
-                    TVMediaGridView(
-                        title: "",
-                        items: homeStore.shows,
-                        mediaKind: .show
-                    )
+                    VStack(alignment: .leading, spacing: 0) {
+                        TVLibraryFilterControls(filter: $filter, genres: TVLibraryFilter.genres(in: homeStore.shows))
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(.horizontal, 84)
+                            .padding(.top, 16)
+
+                        let shows = filter.apply(to: homeStore.shows)
+                        if shows.isEmpty, filter.isActive {
+                            TVFilteredEmptyView()
+                        } else {
+                            TVMediaGridView(title: "", items: shows, mediaKind: .show)
+                        }
+                    }
                 }
             }
         }

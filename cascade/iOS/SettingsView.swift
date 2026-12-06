@@ -31,11 +31,23 @@ struct SettingsView: View {
                             step: 1
                         )
 
-                        Text("Applies when starting playback, lower bitrates use less bandwidth but may require transcoding")
+                        Text("Change the global bitrate")
                             .font(.footnote)
                             .foregroundStyle(.secondary)
                     }
                     .padding(.vertical, 4)
+                }
+
+                Section {
+                    Picker("Show Next Episode", selection: $settingsStore.nextEpisodeTiming) {
+                        ForEach(NextEpisodeTiming.allCases) { timing in
+                            Text(timing.title).tag(timing)
+                        }
+                    }
+                } header: {
+                    Text("Autoplay")
+                } footer: {
+                    Text("Next episode timingCredits timing uses Jellyfin's outro segments or a Credits chapter")
                 }
 
                 Section("Servers") {

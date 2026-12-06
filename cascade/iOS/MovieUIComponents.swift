@@ -138,11 +138,7 @@ struct MoviePosterCard: View {
                         .truncationMode(.tail)
                 }
 
-                if let year = movie.productionYear {
-                    Text(String(year))
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
+                WatchedCaption(text: movie.productionYear.map(String.init), isPlayed: movie.userData?.isPlayed == true)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .contentShape(Rectangle())
@@ -227,55 +223,25 @@ struct MovieDetailView: View {
     @State private var isPresentingPlayer = false
     @State private var isPreparingPlayback = false
     @State private var playbackError: String?
-    @State private var isExpanded: Bool = false
+    @State private var isExpanded = false
     @State private var isPresentingMediaInfo = false
-    @State private var viewportWidth: CGFloat = 0
+    @State private var playedOverride: Bool?
     @StateObject private var playbackOptions = MoviePlaybackOptions()
 
-    private let topBleedHeight: CGFloat = 220
-    private var usesWideLayout: Bool { viewportWidth >= 620 }
 
     var body: some View {
-        NavigationStack {
-            ZStack {
-                Color(.systemBackground)
-                    .ignoresSafeArea()
-
-                ScrollView {
-                    if usesWideLayout {
-                        wideDetailContent
-                    } else {
-                        VStack(alignment: .leading, spacing: 20) {
-                            posterContainer
-                            movieDetails
-                                .padding(.horizontal)
-                        }
-                        .padding(.bottom)
-                    }
-                }
-                .onGeometryChange(for: CGFloat.self) { proxy in
-                    proxy.size.width
-                } action: { width in
-                    viewportWidth = width
-                }
-            }
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbarBackground(usesWideLayout ? .automatic : .hidden, for: .navigationBar)
-            .toolbarColorScheme(usesWideLayout ? nil : .dark, for: .navigationBar)
-            .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button {
-                        isPresentingMediaInfo = true
-                    } label: {
-                        Image(systemName: "info.circle")
-                            .font(.headline)
-                    }
-                    .accessibilityLabel("File Info")
-                    .accessibilityIdentifier("movie.fileInfo")
+        MediaDetailLayout(posterAccessibilityID: "movie.widePoster") {
+            poster
+        } details: {
+            movieDetails
+        }
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                WatchedToolbarButton(isPlayed: isPlayed, label: "Movie") {
+                    Task { await toggleWatched() }
                 }
             }
         }
-        .ignoresSafeArea(edges: usesWideLayout ? [] : .top)
         .fullScreenCover(isPresented: $isPresentingPlayer, onDismiss: stopPlayback) {
             if let player {
                 NativeVideoPlayerView(player: player)
@@ -295,58 +261,43 @@ struct MovieDetailView: View {
         }
     }
 
-    private var wideDetailContent: some View {
-        HStack(alignment: .top, spacing: 28) {
-            Rectangle()
-                .fill(Color.secondary.opacity(0.12))
-                .aspectRatio(PosterStyle.posterAspectRatio, contentMode: .fit)
-                .overlay { poster }
-                .clipShape(RoundedRectangle(cornerRadius: 18))
-                .frame(width: min(viewportWidth * 0.34, 340))
-                .accessibilityIdentifier("movie.widePoster")
+    private var isPlayed: Bool {
+        playedOverride ?? (movie.userData?.isPlayed == true)
+    }
 
-            movieDetails
-                .frame(maxWidth: .infinity, alignment: .leading)
+    @MainActor
+    private func toggleWatched() async {
+        guard let itemID = movie.id, let service = sessionStore.service, let account = sessionStore.activeAccount else { return }
+        do {
+            let isPlayed = try await service.setPlayed(itemID: itemID, userID: account.userID, isPlayed: !isPlayed)
+            playedOverride = isPlayed
+            NotificationCenter.default.post(
+                name: .playedDidChange, object: nil,
+                userInfo: ["itemID": itemID, "isPlayed": isPlayed]
+            )
+            NotificationCenter.default.post(name: .resumeStateDidChange, object: nil)
+        } catch {
+            playbackError = error.localizedDescription
         }
-        .padding(24)
-        .frame(maxWidth: 1200)
-        .frame(maxWidth: .infinity)
     }
 
     private var movieDetails: some View {
-        VStack(alignment: .leading, spacing: 20) {
+        let credits = CastCrew(people: playbackOptions.details?.people ?? movie.people)
+        return VStack(alignment: .leading, spacing: 20) {
             heroDetailsSection
             aboutSection
-            informationSection
+            CastCrewSectionView(credits: credits, service: sessionStore.service)
+            MediaInformationView(item: movie, details: playbackOptions.details, yearLabel: "Release Year")
+            RelatedMoviesSection(movie: movie, genre: (playbackOptions.details?.genres ?? movie.genres)?.first) { related in
+                MoviePosterCard(movie: related, posterURL: sessionStore.service?.posterURL(for: related))
+                    .frame(width: 120)
+            }
         }
     }
 
     private var aboutSection: some View {
         VStack(alignment: .leading, spacing: 10) {
-            HStack {
-                Text("About")
-                    .font(.title3)
-                    .bold()
-
-                Spacer()
-
-                Button(action: {
-                    isExpanded.toggle()
-                }) {
-                    Image(systemName: isExpanded ? "chevron.up" : "chevron.down")
-                }
-                .buttonStyle(.plain)
-            }
-
-            if let overview = movie.overview, !overview.isEmpty {
-                Text(overview)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(isExpanded ? nil : 2)
-            } else {
-                Text("No description available.")
-                    .foregroundStyle(.secondary)
-            }
+            AboutSection(overview: movie.overview, isExpanded: $isExpanded)
 
             if let playbackError {
                 Text(playbackError)
@@ -354,78 +305,6 @@ struct MovieDetailView: View {
                     .foregroundStyle(.red)
             }
         }
-    }
-
-    private var informationSection: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text("Information")
-                .font(.title3)
-                .bold()
-
-            if let genres = movie.genres, !genres.isEmpty {
-                InfoRow(label: "Genres", value: genres.joined(separator: ", "))
-            }
-
-            if let genreItems = movie.genreItems, !genreItems.isEmpty {
-                InfoRow(label: "Genre Items", value: genreItems.compactMap(\.name).joined(separator: ", "))
-            }
-
-            if let studios = movie.studios, !studios.isEmpty {
-                InfoRow(label: "Studios", value: studios.compactMap(\.name).joined(separator: ", "))
-            }
-
-            if let taglines = movie.taglines, !taglines.isEmpty {
-                InfoRow(label: "Taglines", value: taglines.joined(separator: " • "))
-            }
-
-            if let officialRating = movie.officialRating, !officialRating.isEmpty {
-                InfoRow(label: "Official Rating", value: officialRating)
-            }
-
-            if let communityRating = movie.communityRating {
-                InfoRow(label: "Audience Rating", value: String(format: "%.1f", communityRating))
-            }
-
-            if let criticRating = movie.criticRating {
-                InfoRow(label: "Critic Rating", value: String(format: "%.1f", criticRating))
-            }
-
-            if let productionYear = movie.productionYear {
-                InfoRow(label: "Release Year", value: String(productionYear))
-            }
-
-            if let premiereDate = movie.premiereDate {
-                InfoRow(label: "Premiere Date", value: premiereDate.formatted(date: .abbreviated, time: .omitted))
-            }
-        }
-        .cardSurface()
-    }
-
-    private var posterContainer: some View {
-        Rectangle()
-            .fill(Color.secondary.opacity(0.12))
-            .frame(maxWidth: .infinity)
-            .aspectRatio(PosterStyle.posterAspectRatio, contentMode: .fit)
-            .background(alignment: .top) {
-                topBleedBackground
-                    .offset(y: -topBleedHeight)
-            }
-            .overlay {
-                poster
-            }
-            .overlay(alignment: .top) {
-                LinearGradient(
-                    colors: [
-                        .black.opacity(0.55),
-                        .black.opacity(0.18),
-                        .clear
-                    ],
-                    startPoint: .top,
-                    endPoint: .bottom
-                )
-                .frame(height: 160)
-                .allowsHitTesting(false)
-            }
     }
 
     private var heroDetailsSection: some View {
@@ -469,87 +348,44 @@ struct MovieDetailView: View {
 //                    .lineLimit(2)
 //            }
 
-            Button {
-                Task {
-                    await startPlayback()
-                }
-            } label: {
-                HStack(spacing: 10) {
-                    if isPreparingPlayback {
-                        ProgressView()
-                            .tint(.black)
-                    } else {
-                        Image(systemName: "play.fill")
-                            .font(.headline)
-                    }
-
-                    Text(isPreparingPlayback ? "Loading..." : "Play")
-                        .font(.headline.weight(.semibold))
-                }
-                .playButton()
-            }
-            .buttonStyle(.plain)
-            .disabled(isPreparingPlayback)
-            .padding(.top, 6)
-
-            playbackControls
-        }
-    }
-
-    private var playbackControls: some View {
-        let versions = playbackOptions.versions
-        let currentVersion = versions.first { $0.id == playbackOptions.selection.mediaSourceID }
-            ?? versions.first
-
-        return HStack(spacing: 10) {
-            MovieTrackSelector(options: playbackOptions, retry: reloadMediaDetails)
-                .accessibilityIdentifier("movie.trackSelector")
-
-            if versions.count > 1 {
-                Menu {
-                    ForEach(versions) { version in
-                        Button {
-                            playbackOptions.selectVersion(version)
-                        } label: {
-                            if version.id == currentVersion?.id {
-                                Label(version.title, systemImage: "checkmark")
-                            } else {
-                                Text(version.title)
-                            }
-                        }
+            HStack(spacing: 12) {
+                Button {
+                    Task {
+                        await startPlayback()
                     }
                 } label: {
-                    MoviePlaybackPill(title: currentVersion?.title ?? "Version", systemImage: "square.stack")
-                }
-                .accessibilityLabel("Movie Version")
-                .accessibilityValue(currentVersion?.title ?? "")
-                .accessibilityIdentifier("movie.versionSelector")
-            }
-        }
-        .buttonStyle(.plain)
-        .tint(.primary)
-        .disabled(isPreparingPlayback)
-    }
+                    HStack(spacing: 10) {
+                        if isPreparingPlayback {
+                            ProgressView()
+                                .tint(.black)
+                        } else {
+                            Image(systemName: "play.fill")
+                                .font(.headline)
+                        }
 
-    private var topBleedBackground: some View {
-        poster
-            .frame(maxWidth: .infinity)
-            .frame(height: topBleedHeight)
-            .blur(radius: 22)
-            .clipped()
-            .overlay {
-                LinearGradient(
-                    colors: [
-                        .black.opacity(0.45),
-                        .black.opacity(0.22),
-                        .clear
-                    ],
-                    startPoint: .top,
-                    endPoint: .bottom
-                )
+                        Text(isPreparingPlayback ? "Loading..." : "Play")
+                            .font(.headline.weight(.semibold))
+                    }
+                    .playButton()
+                }
+                .buttonStyle(.plain)
+                .disabled(isPreparingPlayback)
+
+                FavoriteButton(item: movie, compact: true)
+
+                MovieOptionsMenu(
+                    options: playbackOptions,
+                    retry: reloadMediaDetails,
+                    showFileInfo: { isPresentingMediaInfo = true }
+                ) {
+                    PlaybackCircleLabel(systemImage: "ellipsis")
+                }
+                .buttonStyle(.plain)
+                .tint(.primary)
+                .disabled(isPreparingPlayback)
             }
-            .ignoresSafeArea(edges: .top)
-            .allowsHitTesting(false)
+            .padding(.top, 6)
+        }
     }
 
     @ViewBuilder
@@ -594,23 +430,6 @@ struct MovieDetailView: View {
             }
     }
     
-    private struct InfoRow: View {
-        let label: String
-        let value: String
-
-        var body: some View {
-            VStack(alignment: .leading, spacing: 4) {
-                Text(label)
-                    .font(.caption)
-                    .foregroundStyle(.primary)
-                
-                Text(value)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
-        }
-    }
-
     private var runtimeText: String? {
         guard let ticks = playbackOptions.mediaSource?.runTimeTicks ?? movie.runTimeTicks, ticks > 0 else { return nil }
         let totalSeconds = ticks / 10_000_000
@@ -656,7 +475,7 @@ struct MovieDetailView: View {
             let playbackSession = try await service.preparePlaybackSession(
                 for: movie,
                 userID: account.userID,
-                quality: settingsStore.playbackQuality,
+                quality: playbackOptions.qualityOverride ?? settingsStore.playbackQuality,
                 trackSelection: playbackOptions.selection,
                 prefetchedDetails: playbackOptions.prefetchedDetails(for: service, userID: account.userID)
             )
@@ -709,6 +528,7 @@ private struct NativeVideoPlayerView: UIViewControllerRepresentable {
         let controller = AVPlayerViewController()
         controller.player = player
         controller.entersFullScreenWhenPlaybackBegins = true
+        controller.canStartPictureInPictureAutomaticallyFromInline = true
         controller.exitsFullScreenWhenPlaybackEnds = true
         return controller
     }

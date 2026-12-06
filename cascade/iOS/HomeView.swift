@@ -47,6 +47,10 @@ struct HomeView: View {
                                 )
                             }
 
+                            if !homeStore.visibleNextUpItems.isEmpty {
+                                NextUpRailSection(items: homeStore.visibleNextUpItems)
+                            }
+
                             VStack(alignment: .leading, spacing: 12) {
                                 HStack {
                                     Text("Recommended")
@@ -102,6 +106,9 @@ struct HomeView: View {
                 .environmentObject(sessionStore)
                 .environmentObject(settingsStore)
         }
+        .onReceive(NotificationCenter.default.publisher(for: .resumeStateDidChange)) { _ in
+            Task { await homeStore.refreshResumeItems(using: sessionStore) }
+        }
         .task(id: sessionStore.activeAccount?.userID) {
 //            homeStore.reset()
             await homeStore.load(using: sessionStore)
@@ -122,7 +129,7 @@ private struct RecentlyWatchedRailSection: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
-                Text("Recently Watched")
+                Text("Continue Watching")
                     .font(.title3.weight(.semibold))
 
                 Spacer()
@@ -143,6 +150,28 @@ private struct RecentlyWatchedRailSection: View {
             ScrollView(.horizontal, showsIndicators: false) {
                 LazyHStack(alignment: .top, spacing: 16) {
                     ForEach(Array(items.enumerated()), id: \.offset) { _, item in
+                        ResumePlaybackCard(item: item, layout: .rail)
+                    }
+                }
+                .padding(.horizontal)
+            }
+        }
+    }
+}
+
+private struct NextUpRailSection: View {
+    let items: [BaseItemDto]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Next Up")
+                .font(.title3.weight(.semibold))
+                .padding(.horizontal)
+
+            ScrollView(.horizontal, showsIndicators: false) {
+                LazyHStack(alignment: .top, spacing: 16) {
+                    ForEach(items, id: \.id) { item in
+                        // Same card as Continue Watching: tap to play, with autoplay after it.
                         ResumePlaybackCard(item: item, layout: .rail)
                     }
                 }
@@ -181,11 +210,16 @@ private struct ResumePlaybackCard: View {
     @EnvironmentObject private var sessionStore: SessionStore
     @EnvironmentObject private var settingsStore: SettingsStore
 
+    @StateObject private var autoplayCoordinator = EpisodeAutoplayCoordinator()
+
+
     @State private var player: AVPlayer?
     @State private var playbackReporter: PlaybackSessionReporter?
     @State private var isPresentingPlayer = false
     @State private var isPreparingPlayback = false
     @State private var playbackError: String?
+
+    private var isEpisode: Bool { item.type == .episode }
 
     var body: some View {
         Button {
@@ -222,7 +256,9 @@ private struct ResumePlaybackCard: View {
                                 .lineLimit(2)
                         }
 
-                        progressBar
+                        if playbackProgress > 0 {
+                            progressBar
+                        }
                     }
                     .padding(12)
                 }
@@ -240,10 +276,24 @@ private struct ResumePlaybackCard: View {
         }
         .buttonStyle(.plain)
         .disabled(isPreparingPlayback)
+        .onChange(of: sessionStore.activeAccount?.id) { _, _ in
+            isPresentingPlayer = false
+        }
+        .onChange(of: autoplayCoordinator.transitionFailure?.localizedDescription) { _, message in
+            guard let message else { return }
+            playbackError = message
+            isPresentingPlayer = false
+        }
         .fullScreenCover(isPresented: $isPresentingPlayer, onDismiss: stopPlayback) {
             if let player {
-                ResumeNativeVideoPlayerView(player: player)
-                    .ignoresSafeArea()
+                Group {
+                    if isEpisode {
+                        EpisodePlayerView(player: player, coordinator: autoplayCoordinator)
+                    } else {
+                        ResumeNativeVideoPlayerView(player: player)
+                    }
+                }
+                .ignoresSafeArea()
             }
         }
     }
@@ -347,6 +397,7 @@ private struct ResumePlaybackCard: View {
 
     @MainActor
     private func startPlayback() async {
+        guard !isPreparingPlayback, !isPresentingPlayer else { return }
         guard let service = sessionStore.service, let account = sessionStore.activeAccount else {
             playbackError = "Missing active session."
             return
@@ -357,28 +408,25 @@ private struct ResumePlaybackCard: View {
         defer { isPreparingPlayback = false }
 
         do {
-            let playbackSession = try await service.preparePlaybackSession(
-                for: item,
-                userID: account.userID,
-                quality: settingsStore.playbackQuality,
-                startTimeTicks: item.userData?.playbackPositionTicks
-            )
-
-            let player = AVPlayer(url: playbackSession.streamURL)
-            if let startTimeTicks = playbackSession.startTimeTicks, startTimeTicks > 0 {
-                await seek(player: player, to: startTimeTicks)
+            let quality = settingsStore.playbackQuality
+            let prepared = try await service.preparePlayer(episode: item, userID: account.userID, quality: quality)
+            guard sessionStore.activeAccount?.id == account.id else { return }
+            if isEpisode {
+                autoplayCoordinator.startEpisode(
+                    item, prepared: prepared, service: service, userID: account.userID,
+                    quality: quality, nextEpisodeTiming: settingsStore.nextEpisodeTiming,
+                    makeReporter: PlaybackSessionReporter.init
+                )
+            } else {
+                playbackReporter = PlaybackSessionReporter(player: prepared.player, service: service, session: prepared.session)
             }
+
             #if os(iOS)
             AppOrientation.lock(.allButUpsideDown)
             #endif
-            self.player = player
-            playbackReporter = PlaybackSessionReporter(
-                player: player,
-                service: service,
-                session: playbackSession
-            )
+            player = prepared.player
             isPresentingPlayer = true
-            player.play()
+            prepared.player.play()
         } catch {
             playbackError = error.localizedDescription
         }
@@ -386,22 +434,19 @@ private struct ResumePlaybackCard: View {
 
     @MainActor
     private func stopPlayback() {
-        playbackReporter?.stop()
+        let reporter = isEpisode ? autoplayCoordinator.currentReporter : playbackReporter
+        autoplayCoordinator.cancel()
         playbackReporter = nil
         player?.pause()
         player = nil
+
+        Task {
+            await reporter?.stopAndWait(isFailed: false)
+            NotificationCenter.default.post(name: .resumeStateDidChange, object: nil)
+        }
         #if os(iOS)
         AppOrientation.lock(.portrait)
         #endif
-    }
-
-    private func seek(player: AVPlayer, to ticks: Int) async {
-        let time = CMTime(value: Int64(ticks), timescale: 10_000_000)
-        await withCheckedContinuation { continuation in
-            player.seek(to: time, toleranceBefore: .zero, toleranceAfter: .zero) { _ in
-                continuation.resume()
-            }
-        }
     }
 }
 
@@ -412,11 +457,13 @@ private struct ResumeNativeVideoPlayerView: UIViewControllerRepresentable {
         let controller = AVPlayerViewController()
         controller.player = player
         controller.entersFullScreenWhenPlaybackBegins = true
+        controller.canStartPictureInPictureAutomaticallyFromInline = true
         controller.exitsFullScreenWhenPlaybackEnds = true
         return controller
     }
 
     func updateUIViewController(_ controller: AVPlayerViewController, context: Context) {
         controller.player = player
+        controller.exitsFullScreenWhenPlaybackEnds = true
     }
 }

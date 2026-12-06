@@ -70,10 +70,34 @@ enum PlaybackQualityPreset: Int, CaseIterable, Identifiable {
     }
 }
 
+enum NextEpisodeTiming: String, CaseIterable, Identifiable {
+    /// Offer the next episode when the credits begin, falling back to the end
+    /// of the episode when the server has no credits marker.
+    case credits
+    /// Offer the next episode only after the episode, including credits, finishes.
+    case end
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .credits: "When Credits Start"
+        case .end: "After Credits End"
+        }
+    }
+}
+
 @MainActor
 final class SettingsStore: ObservableObject {
     private enum Keys {
         static let playbackQualityRawValue = "playbackQualityRawValue"
+        static let nextEpisodeTiming = "nextEpisodeTiming"
+    }
+
+    @Published var nextEpisodeTiming: NextEpisodeTiming {
+        didSet {
+            UserDefaults.standard.set(nextEpisodeTiming.rawValue, forKey: Keys.nextEpisodeTiming)
+        }
     }
 
     @Published private(set) var playbackQuality: PlaybackQualityPreset {
@@ -89,6 +113,8 @@ final class SettingsStore: ObservableObject {
         } else {
             playbackQuality = .original
         }
+        nextEpisodeTiming = UserDefaults.standard.string(forKey: Keys.nextEpisodeTiming)
+            .flatMap(NextEpisodeTiming.init(rawValue:)) ?? .credits
     }
 
     var sliderRange: ClosedRange<Double> {

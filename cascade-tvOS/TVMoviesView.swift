@@ -29,6 +29,7 @@ struct TVMoviesView: View {
     @ObservedObject var homeStore: HomeStore
     @AppStorage("tvMovieSortOrder") private var sortOrder = TVMovieSortOrder.alphabetical
     @State private var isChoosingSort = false
+    @State private var filter = TVLibraryFilter()
     @FocusState private var isSortButtonFocused: Bool
 
     var body: some View {
@@ -44,8 +45,13 @@ struct TVMoviesView: View {
                             .padding(.horizontal, 84)
                             .padding(.top, 16)
 
-                        TVMediaGridView(title: "", items: sortedMovies, mediaKind: .movie)
-                            .id(sortOrder)
+                        let movies = filter.apply(to: sortedMovies)
+                        if movies.isEmpty, filter.isActive {
+                            TVFilteredEmptyView()
+                        } else {
+                            TVMediaGridView(title: "", items: movies, mediaKind: .movie)
+                                .id(sortOrder)
+                        }
                     }
                 }
             }
@@ -58,15 +64,19 @@ struct TVMoviesView: View {
 
     private var sortControls: some View {
         VStack(alignment: .leading, spacing: 22) {
-            Button {
-                isChoosingSort.toggle()
-            } label: {
-                Label(sortOrder.title, systemImage: "line.3.horizontal.decrease")
-                    .tvActionLabel()
+            HStack(alignment: .top, spacing: 24) {
+                Button {
+                    isChoosingSort.toggle()
+                } label: {
+                    Label(sortOrder.title, systemImage: "line.3.horizontal.decrease")
+                        .tvActionLabel()
+                }
+                .focused($isSortButtonFocused)
+                .accessibilityLabel("Sort Movies")
+                .accessibilityValue(sortOrder.title)
+
+                TVLibraryFilterControls(filter: $filter, genres: TVLibraryFilter.genres(in: homeStore.movies))
             }
-            .focused($isSortButtonFocused)
-            .accessibilityLabel("Sort Movies")
-            .accessibilityValue(sortOrder.title)
 
             if isChoosingSort {
                 HStack(spacing: 24) {

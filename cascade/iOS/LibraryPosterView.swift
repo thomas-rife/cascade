@@ -50,9 +50,18 @@ private enum LibrarySortOrder: String, CaseIterable, Identifiable {
     }
 }
 
+/// Which part of the library to show. Downloaded will join Favorites here.
+private enum LibraryCollection: Hashable {
+    case all
+    case favorites
+}
+
 struct LibraryPosterView<Poster: View>: View {
     @EnvironmentObject private var sessionStore: SessionStore
     @State private var sortOrder: LibrarySortOrder = .recentlyAdded
+    @State private var collection: LibraryCollection = .all
+    @State private var genre: String?
+    @State private var watchStatus: WatchStatusFilter?
     @State private var viewportWidth: CGFloat = 0
 
     let title: String
@@ -76,17 +85,61 @@ struct LibraryPosterView<Poster: View>: View {
             }
             .navigationTitle(title)
             .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
+                ToolbarItemGroup(placement: .topBarTrailing) {
                     Menu {
-                        Picker("Sort", selection: $sortOrder) {
+                        Picker("Show", selection: $collection) {
+                            Section {
+                                Label("All \(title)", systemImage: "square.grid.2x2").tag(LibraryCollection.all)
+                            }
+                            Section {
+                                Label("Favorites", systemImage: "star").tag(LibraryCollection.favorites)
+                            }
+                        }
+
+                        Section {
+                            // Picking the checked status again clears it, so both show.
+                            ForEach(WatchStatusFilter.allCases) { status in
+                                Toggle(isOn: Binding(
+                                    get: { watchStatus == status },
+                                    set: { watchStatus = $0 ? status : nil }
+                                )) {
+                                    Label(status.rawValue, systemImage: status.systemImage)
+                                }
+                            }
+                        }
+
+                        Section {
+                            Picker(selection: $genre) {
+                                Text("All Genres").tag(nil as String?)
+                                ForEach(genres, id: \.self) { genre in
+                                    Text(genre).tag(genre as String?)
+                                }
+                            } label: {
+                                Label("Genre", systemImage: "theatermasks")
+                                Text(genre ?? "All Genres")
+                            }
+                            .pickerStyle(.menu)
+                            .disabled(genres.isEmpty)
+                        }
+                    } label: {
+                        Image(systemName: "line.3.horizontal.decrease")
+                            .symbolVariant(isFiltering ? .circle.fill : .none)
+                    }
+                    .accessibilityLabel("Filter")
+                    .accessibilityValue(filterMenuSummary)
+
+                    Menu {
+                        Picker("Sort By", selection: $sortOrder) {
                             ForEach(LibrarySortOrder.allCases) { order in
                                 Text(order.rawValue).tag(order)
                             }
                         }
+                        .pickerStyle(.inline)
                     } label: {
-                        Image(systemName: "line.3.horizontal.decrease")
+                        Image(systemName: "arrow.up.arrow.down")
                     }
                     .accessibilityLabel("Sort")
+                    .accessibilityValue(sortOrder.rawValue)
                 }
             }
         }
@@ -95,16 +148,47 @@ struct LibraryPosterView<Poster: View>: View {
         }
     }
 
+    private var isFiltering: Bool {
+        collection != .all || genre != nil || watchStatus != nil
+    }
+
+    private var filterMenuSummary: String {
+        [collection == .favorites ? "Favorites" : "All \(title)", watchStatus?.rawValue, genre]
+            .compactMap { $0 }
+            .joined(separator: ", ")
+    }
+
+    private var emptyText: String {
+        guard !items.isEmpty, isFiltering else { return emptyMessage }
+        return collection == .favorites && genre == nil && watchStatus == nil
+            ? "No favorites yet. Tap ☆ on a \(title == "Shows" ? "show" : "movie") to add it."
+            : "Nothing matches these filters."
+    }
+
+    private var genres: [String] {
+        Set(items.flatMap { $0.genres ?? [] })
+            .sorted { $0.localizedStandardCompare($1) == .orderedAscending }
+    }
+
+    private var filteredItems: [BaseItemDto] {
+        items.filter { item in
+            (collection == .all || item.userData?.isFavorite == true)
+                && (genre.map { item.genres?.contains($0) == true } ?? true)
+                && (watchStatus?.matches(item) ?? true)
+        }
+    }
+
     private var library: some View {
-        let sections = sortOrder.sections(for: items)
+        let sections = sortOrder.sections(for: filteredItems)
 
         return ScrollViewReader { scroll in
             ScrollView {
                 VStack(alignment: .leading, spacing: 24) {
                     if sections.isEmpty {
-                        Text(emptyMessage)
+                        Text(emptyText)
                             .foregroundStyle(.secondary)
-                            .padding(.horizontal)
+                            .multilineTextAlignment(.leading)
+                            .padding(.horizontal, PosterStyle.horizontalPadding)
                     }
 
                     ForEach(sections) { section in
@@ -128,9 +212,12 @@ struct LibraryPosterView<Poster: View>: View {
                     if let errorMessage = homeStore.errorMessage {
                         Text(errorMessage)
                             .foregroundStyle(.red)
-                            .padding(.horizontal)
+                            .padding(.horizontal, PosterStyle.horizontalPadding)
                     }
                 }
+                // Full width even when only a short message shows, so it stays left-aligned
+                // and the scroll view's width doesn't change as filters empty the grid.
+                .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.vertical)
             }
             .scrollEdgeEffectStyle(.soft, for: .top)

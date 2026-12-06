@@ -53,11 +53,7 @@ struct TVMediaGridView: View {
                         .buttonStyle(.card)
                         .accessibilityLabel(item.name ?? "Untitled")
 
-                        if let year = item.productionYear {
-                            Text(String(year))
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                        }
+                        WatchedCaption(text: item.productionYear.map(String.init), isPlayed: item.userData?.isPlayed == true)
                     }
                     .frame(width: 220, alignment: .leading)
                 }
@@ -69,7 +65,7 @@ struct TVMediaGridView: View {
     }
 }
 
-private struct TVPosterCard: View {
+struct TVPosterCard: View {
     let posterURL: URL?
     let systemImage: String
 

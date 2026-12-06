@@ -17,15 +17,12 @@ struct TVShowDetailView: View {
     @EnvironmentObject private var settingsStore: SettingsStore
 
     @State private var player: AVPlayer?
-    @State private var playbackReporter: TVPlaybackSessionReporter?
     @State private var isPresentingPlayer = false
     @State private var isPreparingPlayback = false
     @State private var playbackError: String?
 
-    @State private var seasons: [BaseItemDto] = []
-    @State private var episodesBySeasonID: [String: [BaseItemDto]] = [:]
-    @State private var isLoadingEpisodes = false
-    @State private var episodeError: String?
+    @StateObject private var playbackOptions = ShowPlaybackOptions()
+    @StateObject private var autoplayCoordinator = EpisodeAutoplayCoordinator()
 
     var body: some View {
         ScrollView {
@@ -43,21 +40,49 @@ struct TVShowDetailView: View {
                                 .foregroundStyle(.secondary)
                         }
 
-                        Button {
-                            Task { await startPlayback() }
-                        } label: {
-                            Label(isPreparingPlayback ? "Loading…" : "Play", systemImage: "play.fill")
-                                .tvActionLabel()
-                        }
-                        .disabled(isPreparingPlayback || firstEpisode == nil)
+                        HStack(spacing: 24) {
+                            if playbackOptions.canPlay || playbackOptions.isLoadingButton {
+                                Button {
+                                    Task { await startPlayback(playbackOptions.resolvedEpisode, startsFromBeginning: playbackOptions.startsFromBeginning) }
+                                } label: {
+                                    Group {
+                                        if isPreparingPlayback || playbackOptions.isLoadingButton {
+                                            ProgressView()
+                                        } else {
+                                            Label(playbackOptions.buttonLabel,
+                                                  systemImage: playbackOptions.startsFromBeginning ? "arrow.counterclockwise" : "play.fill")
+                                        }
+                                    }
+                                    .tvActionLabel()
+                                }
+                                .disabled(!playbackOptions.canPlay || isPreparingPlayback)
+                            }
 
-                        if let playbackError {
+                            FavoriteButton(item: show, compact: true)
+
+                            Menu {
+                                QualityOverrideMenu(override: $playbackOptions.qualityOverride)
+                                Divider()
+                                Button(
+                                    playbackOptions.isPlayed(show) ? "Mark Show as Unwatched" : "Mark Show as Watched",
+                                    systemImage: playbackOptions.isPlayed(show) ? "eye.slash" : "checkmark.circle"
+                                ) {
+                                    Task { await playbackOptions.toggleWatched(show) }
+                                }
+                            } label: {
+                                Image(systemName: "ellipsis")
+                                    .tvActionLabel()
+                            }
+                            .accessibilityLabel("Playback Options")
+                        }
+
+                        if let playbackError = playbackError {
                             Text(playbackError).foregroundStyle(.red)
                         }
 
                         if let overview = show.overview, !overview.isEmpty {
                             Text(overview)
-                                .font(.body)
+                                .font(.caption)
                                 .foregroundStyle(.secondary)
                                 .lineSpacing(6)
                         }
@@ -65,50 +90,64 @@ struct TVShowDetailView: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                 }
 
-                if isLoadingEpisodes {
+                if playbackOptions.isLoadingEpisodes {
                     ProgressView("Loading Episodes...")
                         .padding(.top, 20)
-                } else if let episodeError {
-                    Text(episodeError)
-                        .font(.footnote)
-                        .foregroundStyle(.red)
                 } else {
                     VStack(alignment: .leading, spacing: 32) {
-                        ForEach(Array(seasons.enumerated()), id: \.offset) { _, season in
-                            if let seasonID = season.id, let episodes = episodesBySeasonID[seasonID], !episodes.isEmpty {
+                        ForEach(Array(playbackOptions.seasons.enumerated()), id: \.offset) { _, season in
+                            if let seasonID = season.id, let episodes = playbackOptions.episodesBySeasonID[seasonID], !episodes.isEmpty {
                                 TVEpisodeRailSection(
                                     title: season.name ?? "Season",
                                     episodes: episodes,
-                                    play: { episode in Task { await startPlayback(episode) } }
+                                    play: { episode in Task { await startPlayback(episode) } },
+                                    configureTracks: playbackOptions.openEpisodeTracks,
+                                    isPlayed: playbackOptions.isPlayed,
+                                    toggleWatched: { episode in Task { await playbackOptions.toggleWatched(episode) } }
                                 )
                             }
                         }
                     }
                 }
+
+                if let episodeError = playbackOptions.episodeError {
+                    Text(episodeError)
+                        .font(.footnote)
+                        .foregroundStyle(.red)
+                }
+
+                let credits = CastCrew(item: playbackOptions.details ?? show)
+                CastCrewSectionView(credits: credits, service: sessionStore.service)
+                MediaInformationView(item: show, details: playbackOptions.details, yearLabel: "Production Year")
             }
             .padding(60)
         }
 //        .navigationTitle(show.name ?? "Show")
+        .onChange(of: sessionStore.activeAccount?.id) { _, _ in
+            playbackOptions.episodeTrackRequest = nil
+            isPresentingPlayer = false
+        }
+        .onChange(of: autoplayCoordinator.transitionFailure?.localizedDescription) { _, message in
+            guard let message else { return }
+            playbackError = message
+            isPresentingPlayer = false
+        }
+        .sheet(item: $playbackOptions.episodeTrackRequest) { request in
+            EpisodeTrackSheet(options: request.options, title: request.title, itemID: request.id)
+        }
         .fullScreenCover(isPresented: $isPresentingPlayer, onDismiss: stopPlayback) {
             if let player {
-                TVVideoPlayerView(player: player)
+                TVEpisodePlayerView(player: player, coordinator: autoplayCoordinator)
                     .ignoresSafeArea()
             }
         }
-        .task(id: show.id) {
-            await loadEpisodes()
+        .task(id: [show.id, sessionStore.activeAccount?.id]) {
+            let service = sessionStore.service
+            let userID = sessionStore.activeAccount?.userID
+            async let details: Void = playbackOptions.loadDetails(itemID: show.id, service: service, userID: userID)
+            await playbackOptions.load(show: show, service: service, userID: userID)
+            await details
         }
-    }
-
-    private var firstEpisode: BaseItemDto? {
-        let ordered = seasons.sorted { ($0.indexNumber ?? Int.max) < ($1.indexNumber ?? Int.max) }
-        let regular = ordered.filter { $0.indexNumber != 0 }
-        for season in regular + ordered.filter({ $0.indexNumber == 0 }) {
-            if let id = season.id, let first = episodesBySeasonID[id]?.min(by: {
-                ($0.indexNumber ?? Int.max) < ($1.indexNumber ?? Int.max)
-            }) { return first }
-        }
-        return nil
     }
 
     @ViewBuilder
@@ -154,80 +193,34 @@ struct TVShowDetailView: View {
     }
 
     @MainActor
-    private func loadEpisodes() async {
-        guard let service = sessionStore.service,
-              let account = sessionStore.activeAccount,
-              let showID = show.id else {
-            return
-        }
-
-        isLoadingEpisodes = true
-        episodeError = nil
-        defer { isLoadingEpisodes = false }
-
-        do {
-            let fetchedSeasons = try await service.fetchSeasons(userID: account.userID, seriesID: showID)
-            seasons = fetchedSeasons
-
-            var mappedEpisodes: [String: [BaseItemDto]] = [:]
-            for season in fetchedSeasons {
-                guard let seasonID = season.id else { continue }
-                let episodes = try await service.fetchEpisodes(
-                    userID: account.userID,
-                    seriesID: showID,
-                    seasonID: seasonID
-                )
-                mappedEpisodes[seasonID] = episodes
-            }
-
-            episodesBySeasonID = mappedEpisodes
-        } catch {
-            episodeError = error.localizedDescription
-        }
-    }
-    @MainActor
-    private func startPlayback(_ selected: BaseItemDto? = nil) async {
+    private func startPlayback(_ selected: BaseItemDto?, startsFromBeginning: Bool = false) async {
+        guard let episode = selected, !isPreparingPlayback, !isPresentingPlayer else { return }
         guard let service = sessionStore.service, let account = sessionStore.activeAccount else {
             playbackError = "Missing active session."
             return
         }
 
-        guard !isPreparingPlayback else { return }
         isPreparingPlayback = true
         playbackError = nil
         defer { isPreparingPlayback = false }
 
         do {
-            let episode: BaseItemDto
-            if let selected {
-                episode = selected
-            } else if let seriesID = show.id,
-                      let next = try await service.nextEpisode(userID: account.userID, seriesID: seriesID) {
-                episode = next
-            } else if let firstEpisode {
-                episode = firstEpisode
-            } else {
-                playbackError = "No episodes are available."
-                return
-            }
-
-            let playbackSession = try await service.preparePlaybackSession(
-                for: episode,
-                userID: account.userID,
-                quality: settingsStore.playbackQuality
+            let quality = playbackOptions.qualityOverride ?? settingsStore.playbackQuality
+            let prepared = try await service.preparePlayer(
+                episode: episode, userID: account.userID, startsFromBeginning: startsFromBeginning,
+                quality: quality, trackOptions: playbackOptions.trackOptions(for: episode)
             )
-            let player = AVPlayer(url: playbackSession.streamURL)
-            if let startTimeTicks = playbackSession.startTimeTicks, startTimeTicks > 0 {
-                await seek(player: player, to: startTimeTicks)
-            }
-            self.player = player
-            playbackReporter = TVPlaybackSessionReporter(
-                player: player,
-                service: service,
-                session: playbackSession
+            guard sessionStore.activeAccount?.id == account.id else { return }
+            autoplayCoordinator.startEpisode(
+                episode, prepared: prepared, service: service, userID: account.userID,
+                quality: quality, episodes: playbackOptions.episodes,
+                trackOptions: playbackOptions.trackOptions,
+                nextEpisodeTiming: settingsStore.nextEpisodeTiming,
+                makeReporter: TVPlaybackSessionReporter.init
             )
+            player = prepared.player
             isPresentingPlayer = true
-            player.play()
+            prepared.player.play()
         } catch {
             playbackError = error.localizedDescription
         }
@@ -235,32 +228,26 @@ struct TVShowDetailView: View {
 
     @MainActor
     private func stopPlayback() {
-        let reporter = playbackReporter
-        playbackReporter = nil
+        let reporter = autoplayCoordinator.currentReporter
+        autoplayCoordinator.cancel()
         player?.pause()
         player = nil
 
         Task {
-            _ = await reporter?.stopAndWait()
-            NotificationCenter.default.post(name: .tvResumeStateDidChange, object: nil)
+            _ = await reporter?.stopAndWait(isFailed: false)
+            NotificationCenter.default.post(name: .resumeStateDidChange, object: nil)
+            await playbackOptions.refresh()
         }
     }
-
-    private func seek(player: AVPlayer, to ticks: Int) async {
-        let time = CMTime(value: Int64(ticks), timescale: 10_000_000)
-        await withCheckedContinuation { continuation in
-            player.seek(to: time, toleranceBefore: .zero, toleranceAfter: .zero) { _ in
-                continuation.resume()
-            }
-        }
-    }
-
 }
 
 private struct TVEpisodeRailSection: View {
     let title: String
     let episodes: [BaseItemDto]
     let play: (BaseItemDto) -> Void
+    let configureTracks: (BaseItemDto) -> Void
+    let isPlayed: (BaseItemDto) -> Bool
+    let toggleWatched: (BaseItemDto) -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
@@ -270,7 +257,13 @@ private struct TVEpisodeRailSection: View {
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(alignment: .top, spacing: TVCardLayout.spacing) {
                     ForEach(Array(episodes.enumerated()), id: \.offset) { _, episode in
-                        TVEpisodeCard(episode: episode, play: { play(episode) })
+                        TVEpisodeCard(
+                            episode: episode,
+                            play: { play(episode) },
+                            configureTracks: { configureTracks(episode) },
+                            isPlayed: isPlayed(episode),
+                            toggleWatched: { toggleWatched(episode) }
+                        )
                     }
                 }
                 .padding(.horizontal, 20)
@@ -283,6 +276,9 @@ private struct TVEpisodeRailSection: View {
 private struct TVEpisodeCard: View {
     let episode: BaseItemDto
     let play: () -> Void
+    let configureTracks: () -> Void
+    let isPlayed: Bool
+    let toggleWatched: () -> Void
 
     @EnvironmentObject private var sessionStore: SessionStore
 
@@ -294,11 +290,22 @@ private struct TVEpisodeCard: View {
             .buttonStyle(.card)
             .accessibilityLabel(episodeTitle)
 
-            Text(episodeTitle)
-                .font(.headline)
-                .lineLimit(2, reservesSpace: true)
-
-
+            HStack(alignment: .top, spacing: 12) {
+                Text(episodeTitle)
+                    .font(.headline)
+                    .lineLimit(2, reservesSpace: true)
+                Spacer(minLength: 0)
+                if isPlayed {
+                    Image(systemName: "checkmark")
+                        .font(.callout.weight(.bold))
+                        .foregroundStyle(.secondary)
+                        .padding(.top, 4)
+                        .accessibilityLabel("Watched")
+                }
+                if episode.id != nil {
+                    EpisodeTrackMenu(title: episodeTitle, action: configureTracks, isPlayed: isPlayed, toggleWatched: toggleWatched)
+                }
+            }
         }
         .frame(width: 360, alignment: .leading)
 

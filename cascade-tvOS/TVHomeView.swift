@@ -42,6 +42,16 @@ struct TVHomeView: View {
                             }
                             
 
+                            if !homeStore.visibleNextUpItems.isEmpty {
+                                TVLandscapeRailSection(
+                                    title: "Next Up",
+                                    items: homeStore.visibleNextUpItems,
+                                    artwork: { item in
+                                        sessionStore.service?.landscapeArtworkURL(for: item, maxWidth: 760, maxHeight: 428)
+                                    }
+                                )
+                            }
+
                             if !homeStore.recentMovies.isEmpty {
                                 TVLandscapeRailSection(
                                     title: "Recently Added",
@@ -62,7 +72,7 @@ struct TVHomeView: View {
             homeStore.reset()
             await homeStore.load(using: sessionStore)
         }
-        .onReceive(NotificationCenter.default.publisher(for: .tvResumeStateDidChange)) { _ in
+        .onReceive(NotificationCenter.default.publisher(for: .resumeStateDidChange)) { _ in
             Task {
                 await homeStore.refreshResumeItems(using: sessionStore)
             }
@@ -103,6 +113,7 @@ private struct TVLandscapeMediaCard: View {
     @EnvironmentObject private var sessionStore: SessionStore
     @EnvironmentObject private var settingsStore: SettingsStore
 
+    @StateObject private var autoplayCoordinator = EpisodeAutoplayCoordinator()
     @State private var player: AVPlayer?
     @State private var playbackReporter: TVPlaybackSessionReporter?
     @State private var isPresentingPlayer = false
@@ -186,10 +197,24 @@ private struct TVLandscapeMediaCard: View {
                     .padding(.bottom, 28)
             }
         }
+        .onChange(of: sessionStore.activeAccount?.id) { _, _ in
+            isPresentingPlayer = false
+        }
+        .onChange(of: autoplayCoordinator.transitionFailure?.localizedDescription) { _, message in
+            guard let message else { return }
+            playbackError = message
+            isPresentingPlayer = false
+        }
         .fullScreenCover(isPresented: $isPresentingPlayer, onDismiss: stopPlayback) {
             if let player {
-                TVVideoPlayerView(player: player)
-                    .ignoresSafeArea()
+                Group {
+                    if item.type == .episode {
+                        TVEpisodePlayerView(player: player, coordinator: autoplayCoordinator)
+                    } else {
+                        TVVideoPlayerView(player: player)
+                    }
+                }
+                .ignoresSafeArea()
             }
         }
     }
@@ -206,6 +231,7 @@ private struct TVLandscapeMediaCard: View {
 
     @MainActor
     private func startPlayback() async {
+        guard !isPreparingPlayback, !isPresentingPlayer else { return }
         guard let service = sessionStore.service, let account = sessionStore.activeAccount else {
             playbackError = "Missing active session."
             return
@@ -216,23 +242,21 @@ private struct TVLandscapeMediaCard: View {
         defer { isPreparingPlayback = false }
 
         do {
-            let playbackSession = try await service.preparePlaybackSession(
-                for: item,
-                userID: account.userID,
-                quality: settingsStore.playbackQuality
-            )
-            let player = AVPlayer(url: playbackSession.streamURL)
-            if let startTimeTicks = playbackSession.startTimeTicks, startTimeTicks > 0 {
-                await seek(player: player, to: startTimeTicks)
+            let quality = settingsStore.playbackQuality
+            let prepared = try await service.preparePlayer(episode: item, userID: account.userID, quality: quality)
+            guard sessionStore.activeAccount?.id == account.id else { return }
+            if item.type == .episode {
+                autoplayCoordinator.startEpisode(
+                    item, prepared: prepared, service: service, userID: account.userID,
+                    quality: quality, nextEpisodeTiming: settingsStore.nextEpisodeTiming,
+                    makeReporter: TVPlaybackSessionReporter.init
+                )
+            } else {
+                playbackReporter = TVPlaybackSessionReporter(player: prepared.player, service: service, session: prepared.session)
             }
-            self.player = player
-            playbackReporter = TVPlaybackSessionReporter(
-                player: player,
-                service: service,
-                session: playbackSession
-            )
+            player = prepared.player
             isPresentingPlayer = true
-            player.play()
+            prepared.player.play()
         } catch {
             playbackError = error.localizedDescription
         }
@@ -240,25 +264,19 @@ private struct TVLandscapeMediaCard: View {
 
     @MainActor
     private func stopPlayback() {
-        let reporter = playbackReporter
+        let reporter = autoplayCoordinator.currentReporter ?? playbackReporter
+        autoplayCoordinator.cancel()
         playbackReporter = nil
         player?.pause()
         player = nil
 
         Task {
-            _ = await reporter?.stopAndWait()
-            NotificationCenter.default.post(name: .tvResumeStateDidChange, object: nil)
+            _ = await reporter?.stopAndWait(isFailed: false)
+            NotificationCenter.default.post(name: .resumeStateDidChange, object: nil)
         }
     }
 
-    private func seek(player: AVPlayer, to ticks: Int) async {
-        let time = CMTime(value: Int64(ticks), timescale: 10_000_000)
-        await withCheckedContinuation { continuation in
-            player.seek(to: time, toleranceBefore: .zero, toleranceAfter: .zero) { _ in
-                continuation.resume()
-            }
-        }
-    }
+
 }
 
 private struct TVProgressBar: View {

@@ -28,6 +28,28 @@
       selectedLauncherIdentifier = "Xcode.DebuggerFoundation.Launcher.LLDB"
       shouldUseLaunchSchemeArgsEnv = "YES"
       shouldAutocreateTestPlan = "YES">
+      <MacroExpansion>
+         <BuildableReference
+            BuildableIdentifier = "primary"
+            BlueprintIdentifier = "8E6115C040B64A2DA0946AE1"
+            BuildableName = "cascade-Tests.xctest"
+            BlueprintName = "cascade-Tests"
+            ReferencedContainer = "container:cascade.xcodeproj">
+         </BuildableReference>
+      </MacroExpansion>
+      <Testables>
+         <TestableReference
+            skipped = "NO"
+            parallelizable = "YES">
+            <BuildableReference
+               BuildableIdentifier = "primary"
+               BlueprintIdentifier = "8E6115C040B64A2DA0946AE1"
+               BuildableName = "cascade-Tests.xctest"
+               BlueprintName = "cascade-Tests"
+               ReferencedContainer = "container:cascade.xcodeproj">
+            </BuildableReference>
+         </TestableReference>
+      </Testables>
    </TestAction>
    <LaunchAction
       buildConfiguration = "Debug"

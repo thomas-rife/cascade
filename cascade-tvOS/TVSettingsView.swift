@@ -16,6 +16,16 @@ struct TVSettingsView: View {
                         qualityControls
                     }
 
+                    settingsSection("Show Next Episode") {
+                        ForEach(NextEpisodeTiming.allCases) { timing in
+                            Button {
+                                settingsStore.nextEpisodeTiming = timing
+                            } label: {
+                                settingsRow(timing.title, isCurrent: timing == settingsStore.nextEpisodeTiming)
+                            }
+                        }
+                    }
+
                     settingsSection("Servers") {
                         let servers = sessionStore.availableServers()
                         if servers.isEmpty {

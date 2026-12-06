@@ -58,11 +58,7 @@ private struct ShowPosterCard: View {
                     .truncationMode(.tail)
             }
 
-            if let year = show.productionYear {
-                Text(String(year))
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
+            WatchedCaption(text: show.productionYear.map(String.init), isPlayed: show.userData?.isPlayed == true)
         }
         .contentShape(Rectangle())
     }
@@ -73,160 +69,99 @@ struct ShowDetailView: View {
     let posterURL: URL?
 
     @EnvironmentObject private var sessionStore: SessionStore
+    @EnvironmentObject private var settingsStore: SettingsStore
 
-    @State private var seasons: [BaseItemDto] = []
-    @State private var episodesBySeasonID: [String: [BaseItemDto]] = [:]
-    @State private var isLoadingEpisodes = false
-    @State private var episodeError: String?
-    @State private var isExpanded: Bool = false
+    @StateObject private var playbackOptions = ShowPlaybackOptions()
+    @StateObject private var autoplayCoordinator = EpisodeAutoplayCoordinator()
 
-    private let topBleedHeight: CGFloat = 220
-    
+
+    @State private var player: AVPlayer?
+    @State private var isPresentingPlayer = false
+    @State private var isPreparingPlayback = false
+    @State private var playbackError: String?
+    @State private var isExpanded = false
+
     var body: some View {
-        ZStack {
-            Color(.systemBackground)
-                .ignoresSafeArea()
-
-            ScrollView {
-                VStack(alignment: .leading, spacing: 20) {
-                    posterContainer
-
-                    heroDetailsSection
-
-                    VStack(alignment: .leading, spacing: 14) {
-                        VStack(alignment:.leading, spacing:10) {
-                            HStack {
-                                Text("About")
-                                    .font(.title3)
-                                    .bold()
-
-                                Spacer()
-
-                                Button(action: {
-                                    isExpanded.toggle()
-                                }) {
-                                    Image(systemName: isExpanded ? "chevron.up" : "chevron.down")
-                                }
-                                .buttonStyle(.plain)
-                            }
-
-                            if let overview = show.overview, !overview.isEmpty {
-                                Text(overview)
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
-                                    .lineLimit(isExpanded ? nil : 2)
-                            } else {
-                                Text("No description available.")
-                                    .foregroundStyle(.secondary)
-                            }
-
-                        }
-
-                        if isLoadingEpisodes {
-                            ProgressView("Loading episodes...")
-                                .padding(.top)
-                        } else {
-                            ForEach(Array(seasons.enumerated()), id: \.offset) { _, season in
-                                if let seasonID = season.id,
-                                   let episodes = episodesBySeasonID[seasonID],
-                                   !episodes.isEmpty {
-                                    EpisodeRailSection(
-                                        title: season.name ?? "Season",
-                                        episodes: episodes,
-                                        service: sessionStore.service
-                                    )
-                                }
-                            }
-                        }
-
-                        if let episodeError {
-                            Text(episodeError)
-                                .font(.footnote)
-                                .foregroundStyle(.red)
-                        }
-                    }
-                    .padding(.horizontal)
+        MediaDetailLayout(posterAccessibilityID: "show.widePoster", compactPosterHeight: 620) {
+            poster
+        } details: {
+            showDetails
+        }
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                WatchedToolbarButton(isPlayed: playbackOptions.isPlayed(show), label: "Show") {
+                    Task { await playbackOptions.toggleWatched(show) }
                 }
-                
-                VStack(alignment: .leading, spacing: 10) {
-                    Text("Information")
-                        .font(.title3)
-                        .bold()
-
-                    if let genres = show.genres, !genres.isEmpty {
-                        InfoRow(label: "Genres", value: genres.joined(separator: ", "))
-                    }
-
-                    if let genreItems = show.genreItems, !genreItems.isEmpty {
-                        InfoRow(label: "Genre Items", value: genreItems.compactMap(\.name).joined(separator: ", "))
-                    }
-
-                    if let studios = show.studios, !studios.isEmpty {
-                        InfoRow(label: "Studios", value: studios.compactMap(\.name).joined(separator: ", "))
-                    }
-
-                    if let taglines = show.taglines, !taglines.isEmpty {
-                        InfoRow(label: "Taglines", value: taglines.joined(separator: " • "))
-                    }
-
-                    if let officialRating = show.officialRating, !officialRating.isEmpty {
-                        InfoRow(label: "Official Rating", value: officialRating)
-                    }
-
-                    if let communityRating = show.communityRating {
-                        InfoRow(label: "Audience Rating", value: String(format: "%.1f", communityRating))
-                    }
-
-                    if let criticRating = show.criticRating {
-                        InfoRow(label: "Critic Rating", value: String(format: "%.1f", criticRating))
-                    }
-
-                    if let productionYear = show.productionYear {
-                        InfoRow(label: "Production Year", value: String(productionYear))
-                    }
-
-                    if let premiereDate = show.premiereDate {
-                        InfoRow(label: "Premiere Date", value: premiereDate.formatted(date: .abbreviated, time: .omitted))
-                    }
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .cardSurface()
-                .padding()
             }
         }
-        .toolbarBackground(.hidden, for: .navigationBar)
-        .toolbarColorScheme(.dark, for: .navigationBar)
-        .ignoresSafeArea(edges: .top)
-        .task(id: show.id) {
-            await loadEpisodes()
+        .task(id: [show.id, sessionStore.activeAccount?.id]) {
+            let service = sessionStore.service
+            let userID = sessionStore.activeAccount?.userID
+            async let details: Void = playbackOptions.loadDetails(itemID: show.id, service: service, userID: userID)
+            await playbackOptions.load(show: show, service: service, userID: userID)
+            await details
+        }
+        .onChange(of: sessionStore.activeAccount?.id) { _, _ in
+            playbackOptions.episodeTrackRequest = nil
+            isPresentingPlayer = false
+        }
+        .onChange(of: autoplayCoordinator.transitionFailure?.localizedDescription) { _, message in
+            guard let message else { return }
+            playbackError = message
+            isPresentingPlayer = false
+        }
+        .sheet(item: $playbackOptions.episodeTrackRequest) { request in
+            EpisodeTrackSheet(options: request.options, title: request.title, itemID: request.id)
+        }
+        .fullScreenCover(isPresented: $isPresentingPlayer, onDismiss: stopPlayback) {
+            if let player {
+                EpisodePlayerView(player: player, coordinator: autoplayCoordinator)
+                    .ignoresSafeArea()
+            }
         }
     }
 
-    private var posterContainer: some View {
-        Rectangle()
-            .fill(Color.secondary.opacity(0.12))
-            .frame(maxWidth: .infinity)
-            .frame(height: 620)
-            .background(alignment: .top) {
-                topBleedBackground
-                    .offset(y: -topBleedHeight)
+    private var showDetails: some View {
+        let credits = CastCrew(item: playbackOptions.details ?? show)
+        return LazyVStack(alignment: .leading, spacing: 20) {
+            heroDetailsSection
+            aboutAndEpisodes
+            CastCrewSectionView(credits: credits, service: sessionStore.service)
+            MediaInformationView(item: show, details: playbackOptions.details, yearLabel: "Production Year")
+        }
+    }
+
+    private var aboutAndEpisodes: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            AboutSection(overview: show.overview, isExpanded: $isExpanded)
+
+            if playbackOptions.isLoadingEpisodes {
+                ProgressView("Loading episodes...")
+                    .padding(.top)
+            } else {
+                ForEach(Array(playbackOptions.seasons.enumerated()), id: \.offset) { _, season in
+                    if let seasonID = season.id,
+                       let episodes = playbackOptions.episodesBySeasonID[seasonID],
+                       !episodes.isEmpty {
+                        EpisodeRailSection(
+                            title: season.name ?? "Season",
+                            episodes: episodes,
+                            service: sessionStore.service,
+                            play: { episode in Task { await startPlayback(episode) } },
+                            configureTracks: playbackOptions.openEpisodeTracks,
+                            isPlayed: playbackOptions.isPlayed,
+                            toggleWatched: { episode in Task { await playbackOptions.toggleWatched(episode) } }
+                        )
+                    }
+                }
             }
-            .overlay {
-                poster
+
+            if let episodeError = playbackOptions.episodeError {
+                Text(episodeError)
+                    .font(.footnote)
+                    .foregroundStyle(.red)
             }
-            .overlay(alignment: .top) {
-                LinearGradient(
-                    colors: [
-                        .black.opacity(0.55),
-                        .black.opacity(0.18),
-                        .clear
-                    ],
-                    startPoint: .top,
-                    endPoint: .bottom
-                )
-                .frame(height: 160)
-                .allowsHitTesting(false)
-            }
+        }
     }
 
     private var heroDetailsSection: some View {
@@ -243,35 +178,53 @@ struct ShowDetailView: View {
             .font(.caption)
             .foregroundStyle(.secondary)
 
-            if let genres = show.genres, !genres.isEmpty {
-                Text(genres.joined(separator: " • "))
-                    .font(.footnote.weight(.medium))
-                    .foregroundStyle(.secondary)
-                    .lineLimit(2)
+            HStack(spacing: 12) {
+                if playbackOptions.canPlay || playbackOptions.isLoadingButton {
+                    Button {
+                        Task {
+                            await startPlayback(playbackOptions.resolvedEpisode, startsFromBeginning: playbackOptions.startsFromBeginning)
+                        }
+                    } label: {
+                        HStack(spacing: 10) {
+                            if isPreparingPlayback || playbackOptions.isLoadingButton {
+                                ProgressView()
+                                    .tint(.black)
+                            } else {
+                                Image(systemName: playbackOptions.startsFromBeginning ? "arrow.counterclockwise" : "play.fill")
+                                    .font(.headline)
+                            }
+
+                            Text(isPreparingPlayback || playbackOptions.isLoadingButton ? "Loading..." : playbackOptions.buttonLabel)
+                                .font(.headline.weight(.semibold))
+                        }
+                        .playButton()
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(!playbackOptions.canPlay || isPreparingPlayback)
+                } else {
+                    Spacer()
+                }
+
+                FavoriteButton(item: show, compact: true)
+
+                Menu {
+                    QualityOverrideMenu(override: $playbackOptions.qualityOverride)
+                } label: {
+                    PlaybackCircleLabel(systemImage: "ellipsis")
+                }
+                .buttonStyle(.plain)
+                .tint(.primary)
+                .accessibilityLabel("Playback Options")
+                .accessibilityIdentifier("show.options")
+            }
+            .padding(.top, 6)
+
+            if let errorMessage = playbackError {
+                Text(errorMessage)
+                    .font(.footnote)
+                    .foregroundStyle(.red)
             }
         }
-        .padding(.horizontal)
-    }
-
-    private var topBleedBackground: some View {
-        poster
-            .frame(maxWidth: .infinity)
-            .frame(height: topBleedHeight)
-            .blur(radius: 22)
-            .clipped()
-            .overlay {
-                LinearGradient(
-                    colors: [
-                        .black.opacity(0.45),
-                        .black.opacity(0.22),
-                        .clear
-                    ],
-                    startPoint: .top,
-                    endPoint: .bottom
-                )
-            }
-            .ignoresSafeArea(edges: .top)
-            .allowsHitTesting(false)
     }
 
     @ViewBuilder
@@ -313,36 +266,57 @@ struct ShowDetailView: View {
     }
 
     @MainActor
-    private func loadEpisodes() async {
-        guard let service = sessionStore.service,
-              let account = sessionStore.activeAccount,
-              let showID = show.id
-        else {
-            episodeError = "Missing active session."
+    private func startPlayback(_ selected: BaseItemDto?, startsFromBeginning: Bool = false) async {
+        guard let episode = selected, !isPreparingPlayback, !isPresentingPlayer else { return }
+        guard let service = sessionStore.service, let account = sessionStore.activeAccount else {
+            playbackError = "Missing active session."
             return
         }
 
-        isLoadingEpisodes = true
-        episodeError = nil
-        defer { isLoadingEpisodes = false }
+        isPreparingPlayback = true
+        playbackError = nil
+        defer { isPreparingPlayback = false }
 
         do {
-            let seasons = try await service.fetchSeasons(userID: account.userID, seriesID: showID)
-            self.seasons = seasons
+            let quality = playbackOptions.qualityOverride ?? settingsStore.playbackQuality
+            let prepared = try await service.preparePlayer(
+                episode: episode, userID: account.userID, startsFromBeginning: startsFromBeginning,
+                quality: quality, trackOptions: playbackOptions.trackOptions(for: episode)
+            )
+            guard sessionStore.activeAccount?.id == account.id else { return }
+            autoplayCoordinator.startEpisode(
+                episode, prepared: prepared, service: service, userID: account.userID,
+                quality: quality, episodes: playbackOptions.episodes,
+                trackOptions: playbackOptions.trackOptions,
+                nextEpisodeTiming: settingsStore.nextEpisodeTiming,
+                makeReporter: PlaybackSessionReporter.init
+            )
 
-            var loadedEpisodes: [String: [BaseItemDto]] = [:]
-            for season in seasons {
-                guard let seasonID = season.id else { continue }
-                loadedEpisodes[seasonID] = try await service.fetchEpisodes(
-                    userID: account.userID,
-                    seriesID: showID,
-                    seasonID: seasonID
-                )
-            }
-
-            episodesBySeasonID = loadedEpisodes
+            #if os(iOS)
+            AppOrientation.lock(.allButUpsideDown)
+            #endif
+            player = prepared.player
+            isPresentingPlayer = true
+            prepared.player.play()
         } catch {
-            episodeError = error.localizedDescription
+            playbackError = error.localizedDescription
+        }
+    }
+
+    @MainActor
+    private func stopPlayback() {
+        let reporter = autoplayCoordinator.currentReporter
+        autoplayCoordinator.cancel()
+        player?.pause()
+        player = nil
+        #if os(iOS)
+        AppOrientation.lock(.portrait)
+        #endif
+
+        Task {
+            _ = await reporter?.stopAndWait(isFailed: false)
+            NotificationCenter.default.post(name: .resumeStateDidChange, object: nil)
+            await playbackOptions.refresh()
         }
     }
 }
@@ -351,6 +325,10 @@ private struct EpisodeRailSection: View {
     let title: String
     let episodes: [BaseItemDto]
     let service: JellyfinService?
+    let play: (BaseItemDto) -> Void
+    let configureTracks: (BaseItemDto) -> Void
+    let isPlayed: (BaseItemDto) -> Bool
+    let toggleWatched: (BaseItemDto) -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -362,7 +340,11 @@ private struct EpisodeRailSection: View {
                     ForEach(Array(episodes.enumerated()), id: \.offset) { _, episode in
                         EpisodeCard(
                             episode: episode,
-                            artworkURL: service?.thumbURL(for: episode)
+                            artworkURL: service?.thumbURL(for: episode),
+                            play: { play(episode) },
+                            configureTracks: { configureTracks(episode) },
+                            isPlayed: isPlayed(episode),
+                            toggleWatched: { toggleWatched(episode) }
                         )
                     }
                 }
@@ -374,22 +356,13 @@ private struct EpisodeRailSection: View {
 private struct EpisodeCard: View {
     let episode: BaseItemDto
     let artworkURL: URL?
-
-    @EnvironmentObject private var sessionStore: SessionStore
-    @EnvironmentObject private var settingsStore: SettingsStore
-
-    @State private var player: AVPlayer?
-    @State private var playbackReporter: PlaybackSessionReporter?
-    @State private var isPresentingPlayer = false
-    @State private var isPreparingPlayback = false
-    @State private var playbackError: String?
+    let play: () -> Void
+    let configureTracks: () -> Void
+    let isPlayed: Bool
+    let toggleWatched: () -> Void
 
     var body: some View {
-        Button {
-            Task {
-                await startPlayback()
-            }
-        } label: {
+        Button(action: play) {
             VStack(alignment: .leading, spacing: 8) {
                 ZStack {
                     RoundedRectangle(cornerRadius: 12, style: .continuous)
@@ -423,12 +396,10 @@ private struct EpisodeCard: View {
                 Text(episodeTitle)
                     .font(.subheadline.weight(.medium))
                     .lineLimit(2)
+                    // Leaves room for the options button beside the title.
+                    .padding(.trailing, 28)
 
-                if let episodeDuration {
-                    Text(episodeDuration)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
+                WatchedCaption(text: episodeDuration, isPlayed: isPlayed)
 
                 if let overview = episode.overview, !overview.isEmpty {
                     Text(overview)
@@ -437,21 +408,18 @@ private struct EpisodeCard: View {
                         .lineLimit(3)
                 }
 
-                if let playbackError {
-                    Text(playbackError)
-                        .font(.caption2)
-                        .foregroundStyle(.red)
-                        .lineLimit(2)
-                }
             }
             .frame(width: 240, alignment: .leading)
         }
         .buttonStyle(.plain)
-        .disabled(isPreparingPlayback)
-        .fullScreenCover(isPresented: $isPresentingPlayer, onDismiss: stopPlayback) {
-            if let player {
-                EpisodeVideoPlayerView(player: player)
-                    .ignoresSafeArea()
+        .overlay(alignment: .topTrailing) {
+            // An overlay keeps the menu out of the play button and out of the card's layout,
+            // so the row height doesn't change. It sits level with the title's first line.
+            if episode.id != nil {
+                EpisodeTrackMenu(title: episodeTitle, action: configureTracks, isPlayed: isPlayed, toggleWatched: toggleWatched)
+                    .foregroundStyle(.secondary)
+                    .padding(.top, 137)
+                    .offset(x: 8)
             }
         }
     }
@@ -489,94 +457,123 @@ private struct EpisodeCard: View {
             }
     }
 
-    @MainActor
-    private func startPlayback() async {
-        guard let service = sessionStore.service, let account = sessionStore.activeAccount else {
-            playbackError = "Missing active session."
-            return
-        }
-
-        isPreparingPlayback = true
-        playbackError = nil
-        defer { isPreparingPlayback = false }
-
-        do {
-            let playbackSession = try await service.preparePlaybackSession(
-                for: episode,
-                userID: account.userID,
-                quality: settingsStore.playbackQuality
-            )
-
-            let player = AVPlayer(url: playbackSession.streamURL)
-            if let startTimeTicks = playbackSession.startTimeTicks, startTimeTicks > 0 {
-                await seek(player: player, to: startTimeTicks)
-            }
-            #if os(iOS)
-            AppOrientation.lock(.allButUpsideDown)
-            #endif
-            self.player = player
-            playbackReporter = PlaybackSessionReporter(
-                player: player,
-                service: service,
-                session: playbackSession
-            )
-            isPresentingPlayer = true
-            player.play()
-        } catch {
-            playbackError = error.localizedDescription
-        }
-    }
-
-    @MainActor
-    private func stopPlayback() {
-        playbackReporter?.stop()
-        playbackReporter = nil
-        player?.pause()
-        player = nil
-        #if os(iOS)
-        AppOrientation.lock(.portrait)
-        #endif
-    }
-
-    private func seek(player: AVPlayer, to ticks: Int) async {
-        let time = CMTime(value: Int64(ticks), timescale: 10_000_000)
-        await withCheckedContinuation { continuation in
-            player.seek(to: time, toleranceBefore: .zero, toleranceAfter: .zero) { _ in
-                continuation.resume()
-            }
-        }
-    }
 }
 
-private struct InfoRow: View {
-    let label: String
-    let value: String
+struct EpisodePlayerView: View {
+    let player: AVPlayer
+    @ObservedObject var coordinator: EpisodeAutoplayCoordinator
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(label)
-                .font(.caption)
-                .foregroundStyle(.primary)
-            
-            Text(value)
-                .font(.caption)
-                .foregroundStyle(.secondary)
-        }
+        EpisodeVideoPlayerView(player: player, coordinator: coordinator, exitsOnEnd: coordinator.exitsOnEnd)
     }
 }
 
 private struct EpisodeVideoPlayerView: UIViewControllerRepresentable {
     let player: AVPlayer
+    let coordinator: EpisodeAutoplayCoordinator
+    let exitsOnEnd: Bool
+
+    func makeCoordinator() -> AutoplayOverlayHost {
+        AutoplayOverlayHost(coordinator: coordinator)
+    }
 
     func makeUIViewController(context: Context) -> AVPlayerViewController {
         let controller = AVPlayerViewController()
         controller.player = player
+        controller.delegate = context.coordinator
         controller.entersFullScreenWhenPlaybackBegins = true
-        controller.exitsFullScreenWhenPlaybackEnds = true
+        controller.canStartPictureInPictureAutomaticallyFromInline = true
+        controller.exitsFullScreenWhenPlaybackEnds = exitsOnEnd
+        context.coordinator.attach(to: controller.view)
         return controller
     }
 
     func updateUIViewController(_ controller: AVPlayerViewController, context: Context) {
         controller.player = player
+        controller.exitsFullScreenWhenPlaybackEnds = exitsOnEnd
+    }
+}
+
+/// AVKit can move playback into its own full-screen presentation, for example
+/// when an iPhone rotates to landscape. A SwiftUI layer stacked over the player
+/// stays behind that presentation, so the autoplay overlay lives in whichever
+/// view AVKit is currently showing.
+final class AutoplayOverlayHost: NSObject, AVPlayerViewControllerDelegate {
+    private let hosting: UIHostingController<AutoplayOverlayContainer>
+    private var constraints: [NSLayoutConstraint] = []
+
+    init(coordinator: EpisodeAutoplayCoordinator) {
+        hosting = UIHostingController(rootView: AutoplayOverlayContainer(coordinator: coordinator))
+        hosting.sizingOptions = .intrinsicContentSize
+        hosting.view.backgroundColor = .clear
+        hosting.view.translatesAutoresizingMaskIntoConstraints = false
+        super.init()
+    }
+
+    func attach(to container: UIView) {
+        NSLayoutConstraint.deactivate(constraints)
+        hosting.view.removeFromSuperview()
+        container.addSubview(hosting.view)
+        // Sized to its content so the player controls stay tappable everywhere else.
+        constraints = [
+            hosting.view.trailingAnchor.constraint(equalTo: container.safeAreaLayoutGuide.trailingAnchor, constant: -18),
+            hosting.view.bottomAnchor.constraint(equalTo: container.safeAreaLayoutGuide.bottomAnchor, constant: -72),
+            hosting.view.leadingAnchor.constraint(greaterThanOrEqualTo: container.safeAreaLayoutGuide.leadingAnchor, constant: 18),
+        ]
+        NSLayoutConstraint.activate(constraints)
+    }
+
+    func playerViewController(
+        _ playerViewController: AVPlayerViewController,
+        willBeginFullScreenPresentationWithAnimationCoordinator coordinator: UIViewControllerTransitionCoordinator
+    ) {
+        coordinator.animate(alongsideTransition: nil) { [weak self] context in
+            guard !context.isCancelled, let fullScreen = context.view(forKey: .to) ?? context.viewController(forKey: .to)?.view else { return }
+            self?.attach(to: fullScreen)
+        }
+    }
+
+    func playerViewController(
+        _ playerViewController: AVPlayerViewController,
+        willEndFullScreenPresentationWithAnimationCoordinator coordinator: UIViewControllerTransitionCoordinator
+    ) {
+        coordinator.animate(alongsideTransition: nil) { [weak self, weak playerViewController] context in
+            guard !context.isCancelled, let view = playerViewController?.view else { return }
+            self?.attach(to: view)
+        }
+    }
+
+    /// The player stays on screen behind Picture in Picture, so returning needs no work.
+    func playerViewController(
+        _ playerViewController: AVPlayerViewController,
+        restoreUserInterfaceForPictureInPictureStopWithCompletionHandler completionHandler: @escaping (Bool) -> Void
+    ) {
+        completionHandler(true)
+    }
+}
+
+struct AutoplayOverlayContainer: View {
+    @ObservedObject var coordinator: EpisodeAutoplayCoordinator
+
+    var body: some View {
+        if coordinator.state == .countdown,
+           let next = coordinator.pendingNextEpisode, let remaining = coordinator.remainingSeconds {
+            AutoplayOverlayView(
+                coordinator: coordinator, nextEpisode: next, remainingSeconds: remaining,
+                isCredits: coordinator.countdownTrigger == .credits
+            )
+        } else if coordinator.canSkipIntro {
+            Button("Skip Intro", systemImage: "forward.fill") {
+                coordinator.skipIntro()
+            }
+            .font(.subheadline.weight(.semibold))
+            .buttonStyle(.plain)
+            .padding(.horizontal, 18)
+            .padding(.vertical, 10)
+            .background(Color.white, in: Capsule())
+            .foregroundStyle(.black)
+            .shadow(color: .black.opacity(0.3), radius: 10, y: 4)
+            .accessibilityIdentifier("player.skipIntro")
+        }
     }
 }

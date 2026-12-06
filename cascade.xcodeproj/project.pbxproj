@@ -7,30 +7,56 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		2489FD50A9974BF69C31D706 /* XCTest.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 2454094A11F14F13BA663ACA /* XCTest.framework */; };
+		3A5B6C7D8E9F0A1B2C3D4E5F /* EpisodeAutoplayCoordinatorTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6D8E9F0A1B2C3D4E5F60718293A4B5 /* EpisodeAutoplayCoordinatorTests.swift */; };
+		58A3BB3444D343FE8D2A75E1 /* ../cascade/Shared/Services/SequentialEpisodeResolver.swift in Sources */ = {isa = PBXBuildFile; fileRef = FDF4D32B3DDA4A3EBFB0D3B0 /* ../cascade/Shared/Services/SequentialEpisodeResolver.swift */; };
 		6878CC702FCC05F400412446 /* JellyfinAPI in Frameworks */ = {isa = PBXBuildFile; productRef = 6878CC6F2FCC05F400412446 /* JellyfinAPI */; };
 		6878CE312FCDE9AF00412446 /* JellyfinAPI in Frameworks */ = {isa = PBXBuildFile; productRef = 6878CE302FCDE9AF00412446 /* JellyfinAPI */; };
+		6886B33230C50FCD006AEDDB /* JellyfinAPI in Frameworks */ = {isa = PBXBuildFile; productRef = 23DBCBDF6137487EA2EACF57 /* JellyfinAPI */; };
+		8B2C4D5E6F7A8B9C0D1E2F3A /* ../cascade/Shared/Stores/EpisodeAutoplayCoordinator.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1B2C3D4E5F60718293A4B5C /* ../cascade/Shared/Stores/EpisodeAutoplayCoordinator.swift */; };
+		C4A5B6C7D8E9F0A1B2C3D4E5 /* ../cascade/Shared/Models/CastCrew.swift in Sources */ = {isa = PBXBuildFile; fileRef = C4A5B6C7D8E9F0A1B2C3D4A7 /* ../cascade/Shared/Models/CastCrew.swift */; };
+		C4A5B6C7D8E9F0A1B2C3D4F6 /* CastCrewTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C4A5B6C7D8E9F0A1B2C3D4A8 /* CastCrewTests.swift */; };
+		E4C6B8D1F2E3A4C6D8B0E2F5 /* SequentialEpisodeResolverTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F3B5A7C9E1D0B2F4A6C8E1D3 /* SequentialEpisodeResolverTests.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
+		096D79F7A60C4F2A9CF18308 /* cascade-Tests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; path = "cascade-Tests.xctest"; sourceTree = BUILT_PRODUCTS_DIR; };
+		2454094A11F14F13BA663ACA /* XCTest.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; path = XCTest.framework; sourceTree = SDKROOT; };
 		681B918730B746DA003F27BE /* cascade-macOS.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = "cascade-macOS.app"; sourceTree = BUILT_PRODUCTS_DIR; };
 		6878CC512FCBDD7600412446 /* cascade.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = cascade.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		6878CE172FCDE6DB00412446 /* cascade-tvOS.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = "cascade-tvOS.app"; sourceTree = BUILT_PRODUCTS_DIR; };
+		6D8E9F0A1B2C3D4E5F60718293A4B5 /* EpisodeAutoplayCoordinatorTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EpisodeAutoplayCoordinatorTests.swift; sourceTree = "<group>"; };
+		A1B2C3D4E5F60718293A4B5C /* ../cascade/Shared/Stores/EpisodeAutoplayCoordinator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ../cascade/Shared/Stores/EpisodeAutoplayCoordinator.swift; sourceTree = "<group>"; };
+		C4A5B6C7D8E9F0A1B2C3D4A7 /* ../cascade/Shared/Models/CastCrew.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ../cascade/Shared/Models/CastCrew.swift; sourceTree = "<group>"; };
+		C4A5B6C7D8E9F0A1B2C3D4A8 /* CastCrewTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CastCrewTests.swift; sourceTree = "<group>"; };
+		F3B5A7C9E1D0B2F4A6C8E1D3 /* SequentialEpisodeResolverTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SequentialEpisodeResolverTests.swift; sourceTree = "<group>"; };
+		FDF4D32B3DDA4A3EBFB0D3B0 /* ../cascade/Shared/Services/SequentialEpisodeResolver.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ../cascade/Shared/Services/SequentialEpisodeResolver.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedBuildFileExceptionSet section */
 		6878CE272FCDE88C00412446 /* Exceptions for "cascade" folder in "cascade-tvOS" target */ = {
 			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
 			membershipExceptions = (
+				Shared/Models/CastCrew.swift,
 				Shared/Models/Device.swift,
 				Shared/Models/ServerAccount.swift,
 				Shared/Models/User.swift,
 				Shared/Services/JellyfinService.swift,
+				Shared/Services/SequentialEpisodeResolver.swift,
+				Shared/Stores/EpisodeAutoplayCoordinator.swift,
 				Shared/Stores/HomeStore.swift,
 				Shared/Stores/MoviePlaybackOptions.swift,
 				Shared/Stores/SessionStore.swift,
 				Shared/Stores/SettingsStore.swift,
+				Shared/Stores/ShowPlaybackOptions.swift,
+				Shared/Views/AboutSection.swift,
 				Shared/Views/CachedAsyncImage.swift,
+				Shared/Views/CastCrewSectionView.swift,
+				Shared/Views/FavoriteButton.swift,
+				Shared/Views/MediaInformationView.swift,
 				Shared/Views/MovieTrackSelector.swift,
+				Shared/Views/RelatedMoviesSection.swift,
+				Shared/Views/WatchedCaption.swift,
 			);
 			target = 6878CE162FCDE6DB00412446 /* cascade-tvOS */;
 		};
@@ -66,6 +92,15 @@
 /* End PBXFileSystemSynchronizedRootGroup section */
 
 /* Begin PBXFrameworksBuildPhase section */
+		5CC870AF9AC54D009B5B2EB5 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				6886B33230C50FCD006AEDDB /* JellyfinAPI in Frameworks */,
+				2489FD50A9974BF69C31D706 /* XCTest.framework in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 		681B918430B746DA003F27BE /* Frameworks */ = {
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
@@ -92,14 +127,29 @@
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
+		2D5B04CBBA06451089314732 /* cascade-Tests */ = {
+			isa = PBXGroup;
+			children = (
+				F3B5A7C9E1D0B2F4A6C8E1D3 /* SequentialEpisodeResolverTests.swift */,
+				6D8E9F0A1B2C3D4E5F60718293A4B5 /* EpisodeAutoplayCoordinatorTests.swift */,
+				C4A5B6C7D8E9F0A1B2C3D4A8 /* CastCrewTests.swift */,
+				C4A5B6C7D8E9F0A1B2C3D4A7 /* ../cascade/Shared/Models/CastCrew.swift */,
+				FDF4D32B3DDA4A3EBFB0D3B0 /* ../cascade/Shared/Services/SequentialEpisodeResolver.swift */,
+				A1B2C3D4E5F60718293A4B5C /* ../cascade/Shared/Stores/EpisodeAutoplayCoordinator.swift */,
+			);
+			path = "cascade-Tests";
+			sourceTree = "<group>";
+		};
 		6878CC482FCBDD7600412446 = {
 			isa = PBXGroup;
 			children = (
 				6878CC532FCBDD7600412446 /* cascade */,
 				6878CE182FCDE6DB00412446 /* cascade-tvOS */,
 				681B918830B746DA003F27BE /* cascade-macOS */,
+				2D5B04CBBA06451089314732 /* cascade-Tests */,
 				6878CE2F2FCDE9AF00412446 /* Frameworks */,
 				6878CC522FCBDD7600412446 /* Products */,
+				6886B33330C50FCD006AEDDB /* Recovered References */,
 			);
 			sourceTree = "<group>";
 		};
@@ -109,6 +159,7 @@
 				6878CC512FCBDD7600412446 /* cascade.app */,
 				6878CE172FCDE6DB00412446 /* cascade-tvOS.app */,
 				681B918730B746DA003F27BE /* cascade-macOS.app */,
+				096D79F7A60C4F2A9CF18308 /* cascade-Tests.xctest */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -118,6 +169,14 @@
 			children = (
 			);
 			name = Frameworks;
+			sourceTree = "<group>";
+		};
+		6886B33330C50FCD006AEDDB /* Recovered References */ = {
+			isa = PBXGroup;
+			children = (
+				2454094A11F14F13BA663ACA /* XCTest.framework */,
+			);
+			name = "Recovered References";
 			sourceTree = "<group>";
 		};
 /* End PBXGroup section */
@@ -191,6 +250,26 @@
 			productReference = 6878CE172FCDE6DB00412446 /* cascade-tvOS.app */;
 			productType = "com.apple.product-type.application";
 		};
+		8E6115C040B64A2DA0946AE1 /* cascade-Tests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = ACC51A0646DE488DA3285E46 /* Build configuration list for PBXNativeTarget "cascade-Tests" */;
+			buildPhases = (
+				4101AF59469B44EDAC746497 /* Sources */,
+				5CC870AF9AC54D009B5B2EB5 /* Frameworks */,
+				8374582ADFA24B66B9C2D7A3 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = "cascade-Tests";
+			packageProductDependencies = (
+				23DBCBDF6137487EA2EACF57 /* JellyfinAPI */,
+			);
+			productName = "cascade-Tests";
+			productReference = 096D79F7A60C4F2A9CF18308 /* cascade-Tests.xctest */;
+			productType = "com.apple.product-type.bundle.unit-test";
+		};
 /* End PBXNativeTarget section */
 
 /* Begin PBXProject section */
@@ -209,6 +288,9 @@
 					};
 					6878CE162FCDE6DB00412446 = {
 						CreatedOnToolsVersion = 26.5;
+					};
+					8E6115C040B64A2DA0946AE1 = {
+						CreatedOnToolsVersion = 27.2;
 					};
 				};
 			};
@@ -232,6 +314,7 @@
 				6878CC502FCBDD7600412446 /* cascade */,
 				6878CE162FCDE6DB00412446 /* cascade-tvOS */,
 				681B918630B746DA003F27BE /* cascade-macOS */,
+				8E6115C040B64A2DA0946AE1 /* cascade-Tests */,
 			);
 		};
 /* End PBXProject section */
@@ -258,9 +341,29 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		8374582ADFA24B66B9C2D7A3 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXResourcesBuildPhase section */
 
 /* Begin PBXSourcesBuildPhase section */
+		4101AF59469B44EDAC746497 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				58A3BB3444D343FE8D2A75E1 /* ../cascade/Shared/Services/SequentialEpisodeResolver.swift in Sources */,
+				E4C6B8D1F2E3A4C6D8B0E2F5 /* SequentialEpisodeResolverTests.swift in Sources */,
+				3A5B6C7D8E9F0A1B2C3D4E5F /* EpisodeAutoplayCoordinatorTests.swift in Sources */,
+				8B2C4D5E6F7A8B9C0D1E2F3A /* ../cascade/Shared/Stores/EpisodeAutoplayCoordinator.swift in Sources */,
+				C4A5B6C7D8E9F0A1B2C3D4E5 /* ../cascade/Shared/Models/CastCrew.swift in Sources */,
+				C4A5B6C7D8E9F0A1B2C3D4F6 /* CastCrewTests.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 		681B918330B746DA003F27BE /* Sources */ = {
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
@@ -612,6 +715,48 @@
 			};
 			name = Release;
 		};
+		C45D4D84325C4F8BA253488A /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_GENERATE_SWIFT_ASSET_SYMBOL_EXTENSIONS = YES;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = 2MY8ZQP67U;
+				GENERATE_INFOPLIST_FILE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 27.0;
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = "thomasrife.cascade-Tests";
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				STRING_CATALOG_GENERATE_SYMBOLS = YES;
+				SWIFT_APPROACHABLE_CONCURRENCY = YES;
+				SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+		CE80ADA7DF4C493BA1C4AA63 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_GENERATE_SWIFT_ASSET_SYMBOL_EXTENSIONS = YES;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = 2MY8ZQP67U;
+				GENERATE_INFOPLIST_FILE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 27.0;
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = "thomasrife.cascade-Tests";
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				STRING_CATALOG_GENERATE_SYMBOLS = YES;
+				SWIFT_APPROACHABLE_CONCURRENCY = YES;
+				SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
@@ -651,6 +796,15 @@
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;
 		};
+		ACC51A0646DE488DA3285E46 /* Build configuration list for PBXNativeTarget "cascade-Tests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				C45D4D84325C4F8BA253488A /* Debug */,
+				CE80ADA7DF4C493BA1C4AA63 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
 /* End XCConfigurationList section */
 
 /* Begin XCRemoteSwiftPackageReference section */
@@ -665,6 +819,11 @@
 /* End XCRemoteSwiftPackageReference section */
 
 /* Begin XCSwiftPackageProductDependency section */
+		23DBCBDF6137487EA2EACF57 /* JellyfinAPI */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 6878CC6E2FCC05F400412446 /* XCRemoteSwiftPackageReference "jellyfin-sdk-swift" */;
+			productName = JellyfinAPI;
+		};
 		6878CC6F2FCC05F400412446 /* JellyfinAPI */ = {
 			isa = XCSwiftPackageProductDependency;
 			package = 6878CC6E2FCC05F400412446 /* XCRemoteSwiftPackageReference "jellyfin-sdk-swift" */;

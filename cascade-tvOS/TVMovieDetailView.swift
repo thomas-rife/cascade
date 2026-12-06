@@ -22,7 +22,9 @@ struct TVMovieDetailView: View {
     @State private var isPreparingPlayback = false
     @State private var playbackError: String?
     @State private var isSynopsisExpanded = false
+    @State private var isSynopsisTruncated = false
     @State private var isFileInfoExpanded = false
+    @State private var playedOverride: Bool?
     @StateObject private var playbackOptions = MoviePlaybackOptions()
 
     var body: some View {
@@ -71,6 +73,26 @@ struct TVMovieDetailView: View {
         return "\(minutes)m"
     }
     
+    private var isPlayed: Bool {
+        playedOverride ?? (movie.userData?.isPlayed == true)
+    }
+
+    @MainActor
+    private func toggleWatched() async {
+        guard let itemID = movie.id, let service = sessionStore.service, let account = sessionStore.activeAccount else { return }
+        do {
+            let isPlayed = try await service.setPlayed(itemID: itemID, userID: account.userID, isPlayed: !isPlayed)
+            playedOverride = isPlayed
+            NotificationCenter.default.post(
+                name: .playedDidChange, object: nil,
+                userInfo: ["itemID": itemID, "isPlayed": isPlayed]
+            )
+            NotificationCenter.default.post(name: .resumeStateDidChange, object: nil)
+        } catch {
+            playbackError = error.localizedDescription
+        }
+    }
+
     private var movieSummary: some View {
         VStack(alignment: .leading, spacing: 24) {
             VStack(alignment: .leading, spacing: 10) {
@@ -100,8 +122,17 @@ struct TVMovieDetailView: View {
                 }
                 .disabled(isPreparingPlayback)
 
-                MovieTrackSelector(options: playbackOptions) {
-                    Task { await loadMediaDetails() }
+                FavoriteButton(item: movie, compact: true)
+
+                // File Info stays an expandable section below on Apple TV.
+                MovieOptionsMenu(
+                    options: playbackOptions,
+                    retry: { Task { await loadMediaDetails() } },
+                    isPlayed: isPlayed,
+                    toggleWatched: { Task { await toggleWatched() } }
+                ) {
+                    Image(systemName: "ellipsis")
+                        .tvActionLabel()
                 }
             }
 
@@ -113,28 +144,43 @@ struct TVMovieDetailView: View {
 
             if let overview = playbackOptions.details?.overview ?? movie.overview, !overview.isEmpty {
                 VStack(alignment: .leading, spacing: 12) {
-                    Text(overview)
-                        .lineLimit(isSynopsisExpanded ? nil : 3)
-                        .lineSpacing(5)
-                        .fixedSize(horizontal: false, vertical: true)
+                    MeasuredOverview(
+                        text: overview, isExpanded: isSynopsisExpanded, lineSpacing: 5,
+                        isTruncated: $isSynopsisTruncated
+                    )
 
-                    Button {
-                        isSynopsisExpanded.toggle()
-                    } label: {
-                        Label(isSynopsisExpanded ? "Show Less" : "Read More",
-                              systemImage: isSynopsisExpanded ? "chevron.up" : "chevron.down")
-                            .tvActionLabel()
+                    if isSynopsisTruncated {
+                        Button {
+                            isSynopsisExpanded.toggle()
+                        } label: {
+                            Label(isSynopsisExpanded ? "Show Less" : "Read More",
+                                  systemImage: isSynopsisExpanded ? "chevron.up" : "chevron.down")
+                                .tvActionLabel()
+                        }
+                        .font(.callout)
                     }
-                    .font(.callout)
                 }
             }
 
             technicalDetails
 
-            VStack(alignment: .leading, spacing: 10) {
-                credit("Genre", names: genres)
-                credit("Directed by", names: people(ofType: .director))
-                credit("Starring", names: Array(people(ofType: .actor).prefix(5)))
+            let credits = CastCrew(people: playbackOptions.details?.people ?? movie.people)
+            CastCrewSectionView(credits: credits, service: sessionStore.service)
+            MediaInformationView(item: movie, details: playbackOptions.details, yearLabel: "Release Year")
+            RelatedMoviesSection(movie: movie, genre: (playbackOptions.details?.genres ?? movie.genres)?.first) { related in
+                NavigationLink {
+                    TVMovieDetailView(
+                        movie: related,
+                        posterURL: sessionStore.service?.posterURL(for: related, maxHeight: 1200)
+                    )
+                } label: {
+                    TVPosterCard(
+                        posterURL: sessionStore.service?.posterURL(for: related, maxHeight: 600),
+                        systemImage: "film"
+                    )
+                }
+                .buttonStyle(.card)
+                .accessibilityLabel(related.name ?? "Untitled")
             }
         }
     }
@@ -212,34 +258,6 @@ struct TVMovieDetailView: View {
         .accessibilityElement(children: .combine)
     }
 
-    private var genres: [String] {
-        if let genres = playbackOptions.details?.genres ?? movie.genres, !genres.isEmpty {
-            return genres
-        }
-        return (playbackOptions.details?.genreItems ?? movie.genreItems ?? []).compactMap(\.name)
-    }
-
-    private func people(ofType type: PersonKind) -> [String] {
-        (playbackOptions.details?.people ?? movie.people ?? [])
-            .filter { $0.type == type }
-            .compactMap(\.name)
-    }
-
-    @ViewBuilder
-    private func credit(_ label: String, names: [String]) -> some View {
-        if !names.isEmpty {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(label)
-                    .font(.callout.weight(.semibold))
-                Text(names.joined(separator: ", "))
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
-            }
-            .accessibilityElement(children: .combine)
-        }
-    }
-
-    @ViewBuilder
     private var poster: some View {
         ZStack {
             RoundedRectangle(cornerRadius: 24, style: .continuous)
@@ -305,7 +323,7 @@ struct TVMovieDetailView: View {
             let playbackSession = try await service.preparePlaybackSession(
                 for: movie,
                 userID: account.userID,
-                quality: settingsStore.playbackQuality,
+                quality: playbackOptions.qualityOverride ?? settingsStore.playbackQuality,
                 trackSelection: playbackOptions.selection,
                 prefetchedDetails: playbackOptions.prefetchedDetails(for: service, userID: account.userID)
             )
@@ -335,7 +353,7 @@ struct TVMovieDetailView: View {
 
         Task {
             _ = await reporter?.stopAndWait()
-            NotificationCenter.default.post(name: .tvResumeStateDidChange, object: nil)
+            NotificationCenter.default.post(name: .resumeStateDidChange, object: nil)
         }
     }
 
