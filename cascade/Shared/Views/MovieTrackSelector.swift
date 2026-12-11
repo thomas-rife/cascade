@@ -186,7 +186,7 @@ struct EpisodeTrackMenu: View {
                 .font(.subheadline.weight(.semibold))
                 .frame(width: 32, height: 32)
                 .contentShape(Rectangle())
-                #else
+                #elseif os(tvOS)
                 .font(.headline)
                 .tvActionLabel()
                 #endif

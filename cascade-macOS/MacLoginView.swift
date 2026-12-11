@@ -14,7 +14,16 @@ struct MacLoginView: View {
     @State private var isSigningIn = false
     @State private var errorMessage: String?
     
+    @EnvironmentObject private var sessionStore: SessionStore
+
     var body: some View {
-        
+        VStack {
+            Text("hello world")
+        }
     }
+}
+
+#Preview {
+    MacLoginView()
+        .environmentObject(SessionStore())
 }

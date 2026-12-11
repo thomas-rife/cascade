@@ -13,6 +13,7 @@
 		6878CC702FCC05F400412446 /* JellyfinAPI in Frameworks */ = {isa = PBXBuildFile; productRef = 6878CC6F2FCC05F400412446 /* JellyfinAPI */; };
 		6878CE312FCDE9AF00412446 /* JellyfinAPI in Frameworks */ = {isa = PBXBuildFile; productRef = 6878CE302FCDE9AF00412446 /* JellyfinAPI */; };
 		6886B33230C50FCD006AEDDB /* JellyfinAPI in Frameworks */ = {isa = PBXBuildFile; productRef = 23DBCBDF6137487EA2EACF57 /* JellyfinAPI */; };
+		6886C00230D0000000AEDDB1 /* JellyfinAPI in Frameworks */ = {isa = PBXBuildFile; productRef = 6886C00130D0000000AEDDB1 /* JellyfinAPI */; };
 		8B2C4D5E6F7A8B9C0D1E2F3A /* ../cascade/Shared/Stores/EpisodeAutoplayCoordinator.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1B2C3D4E5F60718293A4B5C /* ../cascade/Shared/Stores/EpisodeAutoplayCoordinator.swift */; };
 		C4A5B6C7D8E9F0A1B2C3D4E5 /* ../cascade/Shared/Models/CastCrew.swift in Sources */ = {isa = PBXBuildFile; fileRef = C4A5B6C7D8E9F0A1B2C3D4A7 /* ../cascade/Shared/Models/CastCrew.swift */; };
 		C4A5B6C7D8E9F0A1B2C3D4F6 /* CastCrewTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C4A5B6C7D8E9F0A1B2C3D4A8 /* CastCrewTests.swift */; };
@@ -60,6 +61,25 @@
 			);
 			target = 6878CE162FCDE6DB00412446 /* cascade-tvOS */;
 		};
+		6886BA6930CBDB44006AEDDB /* Exceptions for "cascade" folder in "cascade-macOS" target */ = {
+			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
+			membershipExceptions = (
+				Shared/Models/CastCrew.swift,
+				Shared/Models/Device.swift,
+				Shared/Models/ServerAccount.swift,
+				Shared/Models/User.swift,
+				Shared/Services/JellyfinService.swift,
+				Shared/Services/SequentialEpisodeResolver.swift,
+				Shared/Stores/EpisodeAutoplayCoordinator.swift,
+				Shared/Stores/HomeStore.swift,
+				Shared/Stores/MoviePlaybackOptions.swift,
+				Shared/Stores/SessionStore.swift,
+				Shared/Stores/SettingsStore.swift,
+				Shared/Stores/ShowPlaybackOptions.swift,
+				Shared/Views/MovieTrackSelector.swift,
+			);
+			target = 681B918630B746DA003F27BE /* cascade-macOS */;
+		};
 		68A9E6ED2FD52DA900322B6F /* Exceptions for "cascade" folder in "cascade" target */ = {
 			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
 			membershipExceptions = (
@@ -80,6 +100,7 @@
 			exceptions = (
 				68A9E6ED2FD52DA900322B6F /* Exceptions for "cascade" folder in "cascade" target */,
 				6878CE272FCDE88C00412446 /* Exceptions for "cascade" folder in "cascade-tvOS" target */,
+				6886BA6930CBDB44006AEDDB /* Exceptions for "cascade" folder in "cascade-macOS" target */,
 			);
 			path = cascade;
 			sourceTree = "<group>";
@@ -105,6 +126,7 @@
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				6886C00230D0000000AEDDB1 /* JellyfinAPI in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -199,6 +221,7 @@
 			);
 			name = "cascade-macOS";
 			packageProductDependencies = (
+				6886C00130D0000000AEDDB1 /* JellyfinAPI */,
 			);
 			productName = "cascade-macOS";
 			productReference = 681B918730B746DA003F27BE /* cascade-macOS.app */;
@@ -407,7 +430,7 @@
 					"$(inherited)",
 					"@executable_path/../Frameworks",
 				);
-				MACOSX_DEPLOYMENT_TARGET = 27.2;
+				MACOSX_DEPLOYMENT_TARGET = 27.0;
 				MARKETING_VERSION = 1.0;
 				PRODUCT_BUNDLE_IDENTIFIER = "thomasrife.cascade-macOS";
 				PRODUCT_NAME = "$(TARGET_NAME)";
@@ -441,7 +464,7 @@
 					"$(inherited)",
 					"@executable_path/../Frameworks",
 				);
-				MACOSX_DEPLOYMENT_TARGET = 27.2;
+				MACOSX_DEPLOYMENT_TARGET = 27.0;
 				MARKETING_VERSION = 1.0;
 				PRODUCT_BUNDLE_IDENTIFIER = "thomasrife.cascade-macOS";
 				PRODUCT_NAME = "$(TARGET_NAME)";
@@ -830,6 +853,11 @@
 			productName = JellyfinAPI;
 		};
 		6878CE302FCDE9AF00412446 /* JellyfinAPI */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 6878CC6E2FCC05F400412446 /* XCRemoteSwiftPackageReference "jellyfin-sdk-swift" */;
+			productName = JellyfinAPI;
+		};
+		6886C00130D0000000AEDDB1 /* JellyfinAPI */ = {
 			isa = XCSwiftPackageProductDependency;
 			package = 6878CC6E2FCC05F400412446 /* XCRemoteSwiftPackageReference "jellyfin-sdk-swift" */;
 			productName = JellyfinAPI;

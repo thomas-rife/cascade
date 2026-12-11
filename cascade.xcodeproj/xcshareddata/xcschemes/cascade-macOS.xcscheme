@@ -15,8 +15,9 @@
             buildForAnalyzing = "YES">
             <BuildableReference
                BuildableIdentifier = "primary"
-               BlueprintIdentifier = "6878CC502FCBDD7600412446"
-               BuildableName = "cascade.app"
+               BlueprintIdentifier = "681B918630B746DA003F27BE"
+               BuildableName = "cascade-macOS.app"
+               BlueprintName = "cascade-macOS"
                ReferencedContainer = "container:cascade.xcodeproj">
             </BuildableReference>
          </BuildActionEntry>
@@ -44,8 +45,9 @@
          runnableDebuggingMode = "0">
          <BuildableReference
             BuildableIdentifier = "primary"
-            BlueprintIdentifier = "6878CC502FCBDD7600412446"
-            BuildableName = "cascade.app"
+            BlueprintIdentifier = "681B918630B746DA003F27BE"
+            BuildableName = "cascade-macOS.app"
+               BlueprintName = "cascade-macOS"
             ReferencedContainer = "container:cascade.xcodeproj">
          </BuildableReference>
       </BuildableProductRunnable>
@@ -60,8 +62,9 @@
          runnableDebuggingMode = "0">
          <BuildableReference
             BuildableIdentifier = "primary"
-            BlueprintIdentifier = "6878CC502FCBDD7600412446"
-            BuildableName = "cascade.app"
+            BlueprintIdentifier = "681B918630B746DA003F27BE"
+            BuildableName = "cascade-macOS.app"
+               BlueprintName = "cascade-macOS"
             ReferencedContainer = "container:cascade.xcodeproj">
          </BuildableReference>
       </BuildableProductRunnable>
